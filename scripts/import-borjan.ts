@@ -3,12 +3,14 @@
 // shoppers as "Borjaan", with a 15% commission. Re-runnable: new items are added, prices and sizes
 // in stock refreshed, and items no longer in stock go off sale.
 //
-//   [VENDOR_PASSWORD=…] npx tsx scripts/import-borjan.ts [--dry-run] [--feed-dir=DIR] [--limit=N]
+//   [VENDOR_PASSWORD=…] npx tsx scripts/import-borjan.ts [--dry-run] [--feed-dir=DIR] [--limit=N] [--restore-photos]
+// --restore-photos: also re-download photos for existing products whose photo files are missing.
 import "dotenv/config";
 import { randomBytes } from "crypto";
 import { prisma } from "../src/lib/db";
 import { slugify } from "../src/lib/slug";
 import { saveUpload } from "../src/lib/storage";
+import { photosMissing, replacePhotos } from "./lib/photo-restore";
 import { hashPassword } from "../src/lib/password";
 import { uniqueVendorSlug } from "../src/lib/vendor-slug";
 import { syncProductVariants, UNLIMITED_STOCK, validateVariants } from "../src/lib/catalog";
@@ -33,6 +35,7 @@ const arg = (n: string) => process.argv.find((a) => a.startsWith(`--${n}`));
 const DRY = !!arg("dry-run");
 const FEED_DIR = arg("feed-dir=")?.split("=").slice(1).join("=");
 const LIMIT = Number(arg("limit=")?.split("=")[1] ?? 0);
+const RESTORE = !!arg("restore-photos");
 
 type Variant = { option1: string | null; option2: string | null; price: string; compare_at_price: string | null; available: boolean };
 type Product = {
@@ -234,6 +237,25 @@ async function download(src: string, attempts = 3): Promise<string> {
   }
 }
 
+/** Up to PHOTOS_PER_COLOUR photos from each colour listing, MAX_PHOTOS in all. */
+const photoSources = (listings: Product[]) =>
+  listings
+    .flatMap((p) => p.images.slice(0, PHOTOS_PER_COLOUR).map((i) => i.src))
+    .filter((s, i, a) => a.indexOf(s) === i)
+    .slice(0, MAX_PHOTOS);
+
+async function downloadAll(sources: string[]) {
+  const urls: string[] = [];
+  for (const src of sources) {
+    try {
+      urls.push(await download(src));
+    } catch (e) {
+      console.log(`  photo failed (${(e as Error).message}): ${src.split("?")[0]}`);
+    }
+  }
+  return urls;
+}
+
 async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>) {
   let next = 0;
   await Promise.all(Array.from({ length: n }, async () => { while (next < items.length) await fn(items[next++]); }));
@@ -316,9 +338,12 @@ async function main() {
     const existing = await prisma.product.findUnique({ where: { source_sourceRef: { source: SOURCE, sourceRef: code } } });
     if (existing) {
       if (!DRY) {
+        const photos = RESTORE && (await photosMissing(existing.id)) ? await downloadAll(photoSources(listings)) : [];
+        counts.photos += photos.length;
         await prisma.$transaction(async (tx) => {
           await tx.product.update({ where: { id: existing.id }, data: { basePrice: new Prisma.Decimal(price), compareAtPrice, availableForSale: true, stock: UNLIMITED_STOCK } });
           if (variants.variants.length) await syncProductVariants(tx, existing.id, variants.variants);
+          if (photos.length) await replacePhotos(tx, existing.id, photos);
         });
       }
       counts.updated += 1;
@@ -326,23 +351,13 @@ async function main() {
     }
 
     const description = describe(titleCase(baseTitle), placement, plain(first.body_html), colours, inStockSizes);
-    const sources = listings
-      .flatMap((p) => p.images.slice(0, PHOTOS_PER_COLOUR).map((i) => i.src))
-      .filter((s, i, a) => a.indexOf(s) === i)
-      .slice(0, MAX_PHOTOS);
+    const sources = photoSources(listings);
     if (DRY) {
       if (counts.created < 5) console.log(`\n=== ${name} | ${placement.slug}${placement.style ? ` | ${placement.style}` : ""} | Rs ${price}${compareAtPrice ? ` (was ${was})` : ""} | ${colours.join(", ")} | ${inStockSizes.join(", ")} | ${sources.length} photos\n${description}`);
       counts.created += 1;
       return;
     }
-    const imageUrls: string[] = [];
-    for (const src of sources) {
-      try {
-        imageUrls.push(await download(src));
-      } catch (e) {
-        console.log(`  photo failed (${(e as Error).message}): ${src.split("?")[0]}`);
-      }
-    }
+    const imageUrls = await downloadAll(sources);
     if (!imageUrls.length) {
       console.log(`skipped ${name}: no photo could be downloaded`);
       counts.skipped += 1;

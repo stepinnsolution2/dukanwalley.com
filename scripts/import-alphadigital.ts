@@ -6,11 +6,13 @@
 // the supplier's own name must not appear in anything shown on the storefront.
 //
 //   npx tsx scripts/import-alphadigital.ts            (add --dry-run to only print)
+//   add --restore-photos to re-download photos for existing products whose photo files are missing
 import "dotenv/config";
 import { randomBytes } from "crypto";
 import { prisma } from "../src/lib/db";
 import { slugify } from "../src/lib/slug";
 import { saveUpload } from "../src/lib/storage";
+import { photosMissing, replacePhotos } from "./lib/photo-restore";
 import { uniqueVendorSlug } from "../src/lib/vendor-slug";
 import { Prisma } from "../src/generated/prisma/client";
 import { KycStatus, ProductApprovalStatus, UserRole, VendorRestriction } from "../src/generated/prisma/enums";
@@ -24,6 +26,7 @@ const REFRESH_TEXT = process.argv.includes("--refresh-text");
 const STOCK = 10;
 const MAX_IMAGES = 8;
 const DRY = process.argv.includes("--dry-run");
+const RESTORE = process.argv.includes("--restore-photos");
 
 const SECURITY = {
   slug: "electronics-smart-home-security",
@@ -212,6 +215,18 @@ async function ensureSecurityCategory() {
   console.log(`created category Electronics › ${SECURITY.name}`);
 }
 
+async function downloadAll(sources: string[]) {
+  const urls: string[] = [];
+  for (const src of sources) {
+    try {
+      urls.push(await download(src));
+    } catch (e) {
+      console.log(`  image failed (${(e as Error).message}): ${src.split("?")[0]}`);
+    }
+  }
+  return urls;
+}
+
 async function download(url: string, attempts = 3): Promise<string> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(45_000) });
@@ -235,8 +250,14 @@ async function main() {
     const price = Math.round(Number(p.variants[0].price));
     const was = Math.round(Number(p.variants[0].compare_at_price));
     const compareAtPrice = was > price ? new Prisma.Decimal(was) : null;
+    const sources = p.images.slice(0, MAX_IMAGES).map((i) => i.src);
     const existing = await prisma.product.findUnique({ where: { source_sourceRef: { source: SOURCE, sourceRef: p.handle } } });
     if (existing) {
+      if (!DRY && RESTORE && (await photosMissing(existing.id))) {
+        const restored = await downloadAll(sources);
+        if (restored.length) await prisma.$transaction((tx) => replacePhotos(tx, existing.id, restored));
+        console.log(`restored ${restored.length} images: ${name}`);
+      }
       if (!DRY) {
         await prisma.product.update({
           where: { id: existing.id },
@@ -258,21 +279,13 @@ async function main() {
       console.log(`updated ${name}: Rs ${existing.basePrice} → ${price}${compareAtPrice ? ` (was ${was})` : ""}`);
       continue;
     }
-    const sources = p.images.slice(0, MAX_IMAGES).map((i) => i.src);
     if (DRY) {
       console.log(`\n=== ${name} | ${categorySlug} | Rs ${price} | ${sources.length} images\n${description}`);
       continue;
     }
     const category = categories.get(categorySlug);
     if (!category) throw new Error(`missing category ${categorySlug}`);
-    const imageUrls: string[] = [];
-    for (const src of sources) {
-      try {
-        imageUrls.push(await download(src));
-      } catch (e) {
-        console.log(`  image failed (${(e as Error).message}): ${src.split("?")[0]}`);
-      }
-    }
+    const imageUrls = await downloadAll(sources);
     if (!imageUrls.length) {
       console.log(`skipped ${name}: no image could be downloaded`);
       continue;

@@ -2,12 +2,14 @@
 // "soloto.com", shown to shoppers as "SoloShoes", with a 15% commission. Re-runnable: new shoes are
 // added, prices and sizes in stock are refreshed, and shoes no longer in stock go off sale.
 //
-//   VENDOR_PASSWORD=… npx tsx scripts/import-soloto.ts [--dry-run] [--feed-dir=DIR]
+//   VENDOR_PASSWORD=… npx tsx scripts/import-soloto.ts [--dry-run] [--feed-dir=DIR] [--restore-photos]
+// --restore-photos: also re-download photos for existing products whose photo files are missing.
 import "dotenv/config";
 import { randomBytes } from "crypto";
 import { prisma } from "../src/lib/db";
 import { slugify } from "../src/lib/slug";
 import { saveUpload } from "../src/lib/storage";
+import { photosMissing, replacePhotos } from "./lib/photo-restore";
 import { hashPassword } from "../src/lib/password";
 import { uniqueVendorSlug } from "../src/lib/vendor-slug";
 import { syncProductVariants, UNLIMITED_STOCK, validateVariants } from "../src/lib/catalog";
@@ -27,6 +29,7 @@ const MAX_IMAGES = 6;
 
 const arg = (n: string) => process.argv.find((a) => a.startsWith(`--${n}`));
 const DRY = !!arg("dry-run");
+const RESTORE = !!arg("restore-photos");
 const FEED_DIR = arg("feed-dir=")?.split("=").slice(1).join("=");
 
 type Variant = { sku: string; option1: string | null; price: string; compare_at_price: string | null; available: boolean };
@@ -186,6 +189,18 @@ async function ensureStore() {
   return user.vendorProfile!;
 }
 
+async function downloadAll(sources: string[]) {
+  const urls: string[] = [];
+  for (const src of sources) {
+    try {
+      urls.push(await download(src));
+    } catch (e) {
+      console.log(`  photo failed (${(e as Error).message}): ${src.split("?")[0]}`);
+    }
+  }
+  return urls;
+}
+
 async function download(src: string, attempts = 3): Promise<string> {
   try {
     const res = await fetch(`${src.split("?")[0]}?width=1400`, { signal: AbortSignal.timeout(45_000) });
@@ -257,33 +272,29 @@ async function main() {
       continue;
     }
 
+    const sources = products.flatMap((p) => p.images.map((i) => i.src)).filter((s, i, a) => a.indexOf(s) === i).slice(0, MAX_IMAGES * Math.min(products.length, 2));
     const existing = await prisma.product.findUnique({ where: { source_sourceRef: { source: SOURCE, sourceRef: code } } });
     if (existing) {
       if (!DRY) {
+        const restored = RESTORE && (await photosMissing(existing.id)) ? await downloadAll(sources) : [];
         await prisma.$transaction(async (tx) => {
           await tx.product.update({ where: { id: existing.id }, data: { basePrice: new Prisma.Decimal(price), compareAtPrice, availableForSale: true, stock: UNLIMITED_STOCK } });
           await syncProductVariants(tx, existing.id, variants.variants);
+          if (restored.length) await replacePhotos(tx, existing.id, restored);
         });
+        if (restored.length) console.log(`restored ${restored.length} photos: ${name}`);
       }
       counts.updated += 1;
       continue;
     }
 
     const description = describe(baseTitle, brand, categorySlug!, style, plain(first.body_html), colours, inStockSizes);
-    const sources = products.flatMap((p) => p.images.map((i) => i.src)).filter((s, i, a) => a.indexOf(s) === i).slice(0, MAX_IMAGES * Math.min(products.length, 2));
     if (DRY) {
       if (counts.created < 4) console.log(`\n=== ${name} | ${categorySlug} | ${style} | Rs ${price}${compareAtPrice ? ` (was ${was})` : ""} | ${colours.join(", ")} | ${inStockSizes.join(", ")} | ${sources.length} photos\n${description}`);
       counts.created += 1;
       continue;
     }
-    const imageUrls: string[] = [];
-    for (const src of sources) {
-      try {
-        imageUrls.push(await download(src));
-      } catch (e) {
-        console.log(`  photo failed (${(e as Error).message}): ${src.split("?")[0]}`);
-      }
-    }
+    const imageUrls = await downloadAll(sources);
     if (!imageUrls.length) {
       console.log(`skipped ${name}: no photo could be downloaded`);
       counts.skipped += 1;

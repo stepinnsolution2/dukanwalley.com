@@ -4,13 +4,15 @@
 // uses), 100 per request, one request per second. Re-runnable: new products are added, prices
 // refreshed, and products no longer listed go off sale.
 //
-//   npx tsx scripts/import-shophive.ts [--dry-run] [--limit=N] [--from-file=FILE]
+//   npx tsx scripts/import-shophive.ts [--dry-run] [--limit=N] [--from-file=FILE] [--restore-photos]
+// --restore-photos: also re-download photos for existing products whose photo files are missing.
 import "dotenv/config";
 import { randomBytes } from "crypto";
 import { readFileSync } from "fs";
 import { prisma } from "../src/lib/db";
 import { slugify } from "../src/lib/slug";
 import { saveUpload } from "../src/lib/storage";
+import { photosMissing, replacePhotos } from "./lib/photo-restore";
 import { hashPassword } from "../src/lib/password";
 import { uniqueVendorSlug } from "../src/lib/vendor-slug";
 import { UNLIMITED_STOCK } from "../src/lib/catalog";
@@ -34,6 +36,7 @@ const arg = (n: string) => process.argv.find((a) => a.startsWith(`--${n}`));
 const DRY = !!arg("dry-run");
 const LIMIT = Number(arg("limit=")?.split("=")[1] ?? 0);
 const FROM_FILE = arg("from-file=")?.split("=").slice(1).join("=");
+const RESTORE = !!arg("restore-photos");
 
 type Item = {
   sku: string;
@@ -244,6 +247,18 @@ async function download(src: string, attempts = 3): Promise<string> {
   }
 }
 
+async function downloadAll(sources: string[]) {
+  const urls: string[] = [];
+  for (const src of sources) {
+    try {
+      urls.push(await download(src));
+    } catch (e) {
+      console.log(`  photo failed (${(e as Error).message}): ${src}`);
+    }
+  }
+  return urls;
+}
+
 async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>) {
   let next = 0;
   await Promise.all(Array.from({ length: n }, async () => { while (next < items.length) await fn(items[next++]); }));
@@ -274,29 +289,29 @@ async function main() {
     const price = Math.round(it.price_range.minimum_price.final_price.value);
     const regular = Math.round(it.price_range.minimum_price.regular_price.value);
     const compareAtPrice = regular > price ? new Prisma.Decimal(regular) : null;
+    const photos = it.media_gallery.filter((m) => !m.disabled && m.url).sort((a, b) => (a.position ?? 0) - (b.position ?? 0)).map((m) => m.url).filter((u, i, a) => a.indexOf(u) === i).slice(0, MAX_PHOTOS);
     const existing = await prisma.product.findUnique({ where: { source_sourceRef: { source: SOURCE, sourceRef: it.sku } } });
     if (existing) {
-      if (!DRY) await prisma.product.update({ where: { id: existing.id }, data: { basePrice: new Prisma.Decimal(price), compareAtPrice, availableForSale: true, stock: UNLIMITED_STOCK } });
+      if (!DRY) {
+        const restored = RESTORE && (await photosMissing(existing.id)) ? await downloadAll(photos) : [];
+        counts.photos += restored.length;
+        await prisma.$transaction(async (tx) => {
+          await tx.product.update({ where: { id: existing.id }, data: { basePrice: new Prisma.Decimal(price), compareAtPrice, availableForSale: true, stock: UNLIMITED_STOCK } });
+          if (restored.length) await replacePhotos(tx, existing.id, restored);
+        });
+      }
       counts.updated += 1;
       return;
     }
     const name = cleanName(it.name);
     const body = [toMarkdown(it.short_description?.html ?? ""), toMarkdown(it.description?.html ?? "")].filter(Boolean).join("\n\n");
     const description = `${name}.\n\n${body ? `## Details\n\n${body}\n\n` : ""}## Delivery\n\nSold by ${PUBLIC_NAME} on DukanWalley. Delivered across Pakistan.`;
-    const photos = it.media_gallery.filter((m) => !m.disabled && m.url).sort((a, b) => (a.position ?? 0) - (b.position ?? 0)).map((m) => m.url).filter((u, i, a) => a.indexOf(u) === i).slice(0, MAX_PHOTOS);
     if (DRY) {
       if (counts.created < 4) console.log(`\n=== ${name} | ${path} → ${slug} | Rs ${price}${compareAtPrice ? ` (was ${regular})` : ""} | ${photos.length} photos\n${description.slice(0, 700)}`);
       counts.created += 1;
       return;
     }
-    const imageUrls: string[] = [];
-    for (const src of photos) {
-      try {
-        imageUrls.push(await download(src));
-      } catch (e) {
-        console.log(`  photo failed (${(e as Error).message}): ${src}`);
-      }
-    }
+    const imageUrls = await downloadAll(photos);
     if (!imageUrls.length) {
       counts.skipped += 1;
       return;

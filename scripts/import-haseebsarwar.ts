@@ -14,12 +14,14 @@
 // stock unlimited.
 //
 //   npx tsx scripts/import-haseebsarwar.ts            (add --dry-run to only print)
+//   add --restore-photos to re-download photos for existing products whose photo files are missing
 import "dotenv/config";
 import { randomBytes } from "crypto";
 import { prisma } from "../src/lib/db";
 import { slugify } from "../src/lib/slug";
 import { saveUpload } from "../src/lib/storage";
 import { coverMarks } from "./cover-marks";
+import { photosMissing, replacePhotos } from "./lib/photo-restore";
 import { MARKS } from "./haseebsarwar-marks";
 import { uniqueVendorSlug } from "../src/lib/vendor-slug";
 import { syncProductVariants, UNLIMITED_STOCK, validateVariants } from "../src/lib/catalog";
@@ -34,6 +36,7 @@ const STORE_PHONE = "+923245199606";
 const PUBLIC_NAME = "Hassaine Clothing";
 const MAX_IMAGES = 8;
 const DRY = process.argv.includes("--dry-run");
+const RESTORE = process.argv.includes("--restore-photos");
 
 type ShopifyProduct = {
   handle: string;
@@ -184,6 +187,27 @@ async function download(url: string, marks: NonNullable<(typeof MARKS)[string]>,
   }
 }
 
+/** Their size chart (a small landscape image) names the supplier: never copy it. */
+const photoSources = (p: ShopifyProduct) => p.images.filter((i) => !(i.width > i.height && i.width <= 800)).slice(0, MAX_IMAGES).map((i) => i.src);
+
+/** Downloads the photos whose marks have been mapped, with the marks painted out. */
+async function downloadAll(code: string, sources: string[]) {
+  const urls: string[] = [];
+  for (const [n, src] of sources.entries()) {
+    const marks = MARKS[`${code}_${n}`];
+    if (!marks) {
+      console.log(`  photo ${n} skipped: its marks haven't been mapped (${src.split("?")[0]})`);
+      continue;
+    }
+    try {
+      urls.push(await download(src, marks));
+    } catch (e) {
+      console.log(`  image failed (${(e as Error).message}): ${src.split("?")[0]}`);
+    }
+  }
+  return urls;
+}
+
 async function main() {
   const res = await fetch(FEED, { headers: { "user-agent": "DukanWalley catalogue import" } });
   if (!res.ok) throw new Error(`feed HTTP ${res.status}`);
@@ -202,6 +226,11 @@ async function main() {
 
     const existing = await prisma.product.findUnique({ where: { source_sourceRef: { source: SOURCE, sourceRef: code } } });
     if (existing) {
+      if (!DRY && RESTORE && (await photosMissing(existing.id))) {
+        const restored = await downloadAll(code, photoSources(p));
+        if (restored.length) await prisma.$transaction((tx) => replacePhotos(tx, existing.id, restored));
+        console.log(`restored ${restored.length} images: ${code} ${name}`);
+      }
       if (!DRY) {
         await prisma.$transaction([
           prisma.product.update({
@@ -227,25 +256,12 @@ async function main() {
     );
     if (!variants.ok) throw new Error(`${code}: ${variants.error}`);
 
-    // Their size chart (a small landscape image) names the supplier: never copy it.
-    const sources = p.images.filter((i) => !(i.width > i.height && i.width <= 800)).slice(0, MAX_IMAGES).map((i) => i.src);
+    const sources = photoSources(p);
     if (DRY) {
       console.log(`\n=== ${code} → ${name} | ${categorySlug} | Rs ${price}${compareAtPrice ? ` (was ${was})` : ""} | ${sources.length} images\n${description}`);
       continue;
     }
-    const imageUrls: string[] = [];
-    for (const [n, src] of sources.entries()) {
-      const marks = MARKS[`${code}_${n}`];
-      if (!marks) {
-        console.log(`  photo ${n} skipped: its marks haven't been mapped (${src.split("?")[0]})`);
-        continue;
-      }
-      try {
-        imageUrls.push(await download(src, marks));
-      } catch (e) {
-        console.log(`  image failed (${(e as Error).message}): ${src.split("?")[0]}`);
-      }
-    }
+    const imageUrls = await downloadAll(code, sources);
     if (!imageUrls.length) {
       console.log(`skipped ${name}: no image could be downloaded`);
       continue;
