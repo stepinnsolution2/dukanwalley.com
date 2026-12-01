@@ -16,6 +16,8 @@ export type Cart = {
     unitPrice: number;
     /** e.g. "Size: 41 · Color: Yellow" */
     variantLabel: string | null;
+    /** Online Darzi line: the design it stitches and its preview picture. */
+    customDesign?: { id: string; previewUrl: string | null } | null;
     product: { id: string; slug: string; name: string; basePrice: unknown; images: { url: string }[] };
   }[];
 };

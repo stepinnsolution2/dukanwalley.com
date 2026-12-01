@@ -41,6 +41,7 @@ async function mergeGuestCart(userId: string, guestSessionId: string) {
           productId: item.productId,
           variantId: item.variantId,
           variantKey: item.variantKey,
+          customDesignId: item.customDesignId,
           quantity: item.quantity,
         },
         update: { quantity: { increment: item.quantity } },
@@ -82,6 +83,11 @@ async function resolveCartOwner(createSession: boolean): Promise<CartOwner | nul
     if (guestSessionId) {
       await mergeGuestCart(session.user.id, guestSessionId);
       await mergeGuestFavorites(session.user.id, guestSessionId);
+      // Online Darzi designs made as a guest become the customer's.
+      await prisma.customDesign.updateMany({
+        where: { sessionId: guestSessionId },
+        data: { userId: session.user.id, sessionId: null },
+      });
       // Browsing history follows the shopper into their account (for suggestions).
       await prisma.productViewEvent.updateMany({
         where: { sessionId: guestSessionId },

@@ -2,7 +2,7 @@
 // from product media and never served by /api/media; /api/account-files checks who is asking.
 import { randomBytes } from "crypto";
 import { createReadStream } from "fs";
-import { mkdir, stat, writeFile } from "fs/promises";
+import { mkdir, stat, unlink, writeFile } from "fs/promises";
 import path from "path";
 import { UploadError } from "@/lib/storage";
 
@@ -37,8 +37,24 @@ export async function savePrivateFile(file: File): Promise<PrivateFile> {
   return { key, name, type: kind.type, size: data.length };
 }
 
+/** Saves an image we've already checked and re-encoded (e.g. an Online Darzi photo); returns its key. */
+export async function savePrivateImage(data: Buffer, ext: "webp" | "png") {
+  const month = new Date().toISOString().slice(0, 7).replace("-", "");
+  await mkdir(path.join(root(), month), { recursive: true });
+  const key = `${month}/${randomBytes(16).toString("base64url")}.${ext}`;
+  await writeFile(path.join(root(), key), data);
+  return key;
+}
+
+const KEY_PATTERN = /^\d{6}\/[A-Za-z0-9_-]+\.(jpg|png|webp|pdf)$/;
+
+export async function deletePrivateFile(key: string) {
+  if (!KEY_PATTERN.test(key)) return;
+  await unlink(path.join(root(), key)).catch(() => undefined);
+}
+
 export async function openPrivateFile(key: string) {
-  if (!/^\d{6}\/[A-Za-z0-9_-]+\.(jpg|png|webp|pdf)$/.test(key)) return null;
+  if (!KEY_PATTERN.test(key)) return null;
   const file = path.join(root(), key);
   const info = await stat(file).catch(() => null);
   if (!info?.isFile()) return null;

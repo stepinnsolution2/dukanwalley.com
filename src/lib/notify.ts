@@ -25,16 +25,19 @@ export async function notifyUserChannels(opts: {
   await Promise.all(tasks);
 }
 
-export async function alertCompanyOrderSummary(summary: string) {
+export async function alertCompanyOrderSummary(summary: string, subject = "New marketplace order") {
   const email = process.env.COMPANY_NOTIFY_EMAIL;
   const phone = process.env.COMPANY_NOTIFY_PHONE;
   await notifyUserChannels({
     email,
-    phone,
-    subject: "New marketplace order",
+    // Texts stay short: the full detail (e.g. tailor measurements) is in the email.
+    phone: null,
+    subject,
     message: summary,
   });
-  await broadcastAdmin("order:new", { summary });
+  const firstLine = summary.split("\n")[0];
+  if (phone) await sendSms(phone, firstLine);
+  await broadcastAdmin("order:new", { summary: firstLine });
 }
 
 export async function notifyVendorSkuSold(opts: {

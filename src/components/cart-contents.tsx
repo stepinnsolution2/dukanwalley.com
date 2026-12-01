@@ -76,17 +76,24 @@ export function CartContents({
             {cart.items.map((item) => (
               <li key={item.id} className="flex gap-4 p-4">
                 <Link
-                  href={`/products/${item.product.slug}`}
+                  href={item.customDesign ? `/darzi?design=${item.customDesign.id}` : `/products/${item.product.slug}`}
                   className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-zinc-100"
                 >
-                  {item.product.images[0] ? (
+                  {item.customDesign?.previewUrl ? (
+                    // Private picture of the customer's own design: not optimised or cached publicly.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.customDesign.previewUrl} alt="Your design" className="h-full w-full object-cover" />
+                  ) : item.product.images[0] ? (
                     <Image src={item.product.images[0].url} alt="" fill unoptimized={!canOptimizeImage(item.product.images[0].url)} className="object-cover" sizes="80px" />
                   ) : null}
                 </Link>
                 <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <Link href={`/products/${item.product.slug}`} className="font-medium hover:text-teal-700">
+                      <Link
+                        href={item.customDesign ? `/darzi?design=${item.customDesign.id}` : `/products/${item.product.slug}`}
+                        className="font-medium hover:text-teal-700"
+                      >
                         {item.product.name}
                       </Link>
                       {item.variantLabel ? <p className="text-sm text-zinc-700">{item.variantLabel}</p> : null}

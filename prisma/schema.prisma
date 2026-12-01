@@ -119,6 +119,8 @@ model User {
   approvedProducts    Product[]           @relation("ProductApprovers")
   favorites           Favorite[]
   rewardAccounts      RewardAccount[]
+  measurementProfiles MeasurementProfile[]
+  customDesigns       CustomDesign[]
 }
 
 model VendorProfile {
@@ -370,9 +372,13 @@ model CartItem {
   /// variantId or "" — non-null so the unique key also holds for products without variants.
   variantKey String @default("")
   quantity  Int
+  /// Online Darzi: the custom shalwar kameez this line stitches (variantKey is "design:<id>", so
+  /// every design is its own line). Its price replaces the product's.
+  customDesignId String?
   cart      Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
   product   Product         @relation(fields: [productId], references: [id])
   variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  customDesign CustomDesign? @relation(fields: [customDesignId], references: [id], onDelete: Cascade)
 
   @@unique([cartId, productId, variantKey])
 }
@@ -514,10 +520,16 @@ model OrderItem {
   variantId            String?
   /// e.g. "Size: 41 · Color: Yellow" (also appended to `title`).
   variantLabel         String?
+  /// Online Darzi: the design stitched for this line, and a copy of its full specification
+  /// (fabric, style, stitcher, measurements, price) as ordered, for the tailor sheet.
+  customDesignId       String?
+  customSpec           Json?
+  tailoringStatus      TailoringStatus?
 
   order   Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product Product       @relation(fields: [productId], references: [id])
   vendor  VendorProfile @relation(fields: [vendorId], references: [id])
+  customDesign CustomDesign? @relation(fields: [customDesignId], references: [id])
   review  ProductReview?
 
   @@index([productId])
@@ -909,4 +921,149 @@ model ProductReview {
 
   @@index([productId, status, createdAt])
   @@index([status, createdAt])
+}
+
+// ─── Online Darzi: custom-stitched shalwar kameez for men and boys ───────────────────────────
+
+enum DarziWearer {
+  MAN
+  BOY
+}
+
+/// Progress of a custom-stitched line at the tailor.
+enum TailoringStatus {
+  MEASUREMENT_CHECK
+  CUTTING
+  STITCHING
+  QUALITY_CHECK
+  READY
+}
+
+/// A tailor (stitcher brand) customers can choose. Price and time are per stitcher.
+model Stitcher {
+  id                 String   @id @default(cuid())
+  name               String
+  description        String?
+  city               String?
+  /// Staff only: never shown to shoppers.
+  phone              String?
+  stitchingPrice     Decimal  @db.Decimal(12, 2)
+  /// Boys' suits; the men's price when empty.
+  boyStitchingPrice  Decimal? @db.Decimal(12, 2)
+  /// Working days to stitch, before delivery.
+  deliveryDays       Int
+  isActive           Boolean  @default(true)
+  sortOrder          Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  designs CustomDesign[]
+}
+
+/// Fabric from our shop that a custom suit is cut from (customers can't send their own).
+model Fabric {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  /// e.g. "Wash & Wear", "Cotton", "Khaddar"
+  fabricType  String
+  /// e.g. "Standard", "Premium"
+  quality     String   @default("Standard")
+  /// "Summer", "Winter" or "All season"
+  season      String   @default("All season")
+  /// How the 3D preview draws it when there's no texture photo: plain | stripes | checks | textured
+  pattern     String   @default("plain")
+  isPremium   Boolean  @default(false)
+  /// Photo of the fabric, and an optional close-up that the 3D preview repeats over the suit.
+  imageUrl    String?
+  textureUrl  String?
+  /// [{ "name": "Navy", "hex": "#1f2a44" }, …]
+  colors      Json
+  /// Fabric for one men's suit; boys' suits use boyPrice when set.
+  price       Decimal  @db.Decimal(12, 2)
+  boyPrice    Decimal? @db.Decimal(12, 2)
+  /// Placeholder added before the real fabrics; shown to shoppers like any other.
+  isSample    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  designs CustomDesign[]
+}
+
+/// One choice in a style group, e.g. group "collar", key "ban". The keys the 3D preview draws are
+/// defined in src/lib/darzi/catalog.ts; admins set labels, prices and which are offered, and can
+/// add their own "extras".
+model DarziOption {
+  id          String   @id @default(cuid())
+  group       String
+  key         String
+  label       String
+  description String?
+  price       Decimal  @default(0) @db.Decimal(12, 2)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+
+  @@unique([group, key])
+}
+
+/// Saved body measurements ("Me", "My son Ali") for reuse on later orders. Values are in cm.
+model MeasurementProfile {
+  id        String      @id @default(cuid())
+  userId    String
+  name      String
+  wearer    DarziWearer
+  /// Unit the customer prefers to see: "in" or "cm".
+  unit      String      @default("in")
+  values    Json
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// A customer's custom shalwar kameez. Never edited after it's saved: changes make a new design,
+/// so a cart line or order always points at exactly what was chosen.
+model CustomDesign {
+  id            String      @id @default(cuid())
+  userId        String?
+  /// Guest cart session, so guests can design before signing in.
+  sessionId     String?
+  wearer        DarziWearer
+  fabricId      String
+  colorName     String
+  colorHex      String
+  /// Null when the customer chose not to pick a stitcher (staff assign one).
+  stitcherId    String?
+  /// Chosen option key per group, e.g. {"collar": "ban", "cuff": "square"}, plus "extras": [keys].
+  options       Json
+  /// Body measurements in cm (see MEASUREMENTS in src/lib/darzi/measurements.ts).
+  measurements  Json
+  unit          String      @default("in")
+  /// Customer's note to the tailor.
+  notes         String?
+  /// Private uploads (src/lib/private-files.ts): the customer's photo for the 3D preview and the
+  /// preview picture taken when they saved. photoDeletedAt: the customer removed their photo.
+  photoKey       String?
+  photoConsentAt DateTime?
+  photoDeletedAt DateTime?
+  previewKey     String?
+  /// Price per suit when saved, and its parts: [{ "label": "…", "amount": 1234 }].
+  price          Decimal     @db.Decimal(12, 2)
+  priceBreakdown Json
+  /// Stitching days (stitcher's, or the default without one).
+  stitchingDays  Int
+  createdAt      DateTime    @default(now())
+
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  fabric     Fabric      @relation(fields: [fabricId], references: [id])
+  stitcher   Stitcher?   @relation(fields: [stitcherId], references: [id], onDelete: SetNull)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([userId])
+  @@index([sessionId])
 }

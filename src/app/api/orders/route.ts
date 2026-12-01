@@ -17,7 +17,8 @@ import { broadcastAdmin } from "@/lib/realtime";
 import { maxRedeemablePoints, pointsValueMinor } from "@/lib/reward-rules";
 import { getPointsBalance, redeemPoints } from "@/lib/rewards";
 import { variantLabel, type VariantOptions } from "@/lib/variants";
-import { PaymentMethod, OrderStatus } from "@/generated/prisma/enums";
+import { buildCustomSpec, designSummary, isDarziProduct, type CustomSpec } from "@/lib/darzi/server";
+import { PaymentMethod, OrderStatus, TailoringStatus } from "@/generated/prisma/enums";
 
 // Country comes from the cart's market, not from the client.
 const addressSchema = z.object({
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
                 },
               },
               variant: true,
+              customDesign: { include: { fabric: true, stitcher: true } },
             },
           },
         },
@@ -119,6 +121,8 @@ export async function POST(req: Request) {
     taxBps: number;
     commissionBps: number;
     unlimited: boolean;
+    customDesignId: string | null;
+    customSpec: CustomSpec | null;
   }[] = [];
   for (const item of cart.items) {
     const p = item.product;
@@ -140,15 +144,27 @@ export async function POST(req: Request) {
     if (p.variants.length && !item.variant) {
       return badRequest(`Please choose options for ${p.name} again (remove it from your cart and re-add it)`);
     }
-    const label = item.variant
-      ? variantLabel(
-          item.variant.options as VariantOptions,
-          namesFor(p.categoryId),
-        )
-      : null;
+    // Online Darzi: the line is the design, which must still be offered as chosen.
+    const design = item.customDesign;
+    if (isDarziProduct(p)) {
+      if (!design) return badRequest(`Please design your ${p.name} again (remove it from your cart first)`);
+      if (!design.fabric.isActive || (design.stitcher && !design.stitcher.isActive)) {
+        return badRequest(
+          `The ${design.stitcher && !design.stitcher.isActive ? "stitcher" : "fabric"} in your custom shalwar kameez is no longer available. Please open it from your cart and choose again.`,
+        );
+      }
+    }
+    const label = design
+      ? designSummary(design)
+      : item.variant
+        ? variantLabel(
+            item.variant.options as VariantOptions,
+            namesFor(p.categoryId),
+          )
+        : null;
     // Tax is optional per vendor: only vendors registered for sales tax/VAT charge it.
     const taxBps = p.vendor.taxRegNo ? p.salesTaxBps : 0;
-    const unitCents = toCents(item.variant?.price ?? p.basePrice);
+    const unitCents = toCents(design?.price ?? item.variant?.price ?? p.basePrice);
     const lineGrossCents = unitCents * item.quantity;
     grossCents += lineGrossCents;
     taxTotalCents += includedTaxCents(lineGrossCents, taxBps, market);
@@ -166,6 +182,8 @@ export async function POST(req: Request) {
         categoryId: p.categoryId,
         vendorProfileId: p.vendorId,
       }),
+      customDesignId: design?.id ?? null,
+      customSpec: design ? await buildCustomSpec(design) : null,
     });
   }
 
@@ -215,6 +233,9 @@ export async function POST(req: Request) {
               commissionBpsApplied: l.commissionBps,
               variantId: l.variantId,
               variantLabel: l.variantLabel,
+              ...(l.customSpec
+                ? { customDesignId: l.customDesignId, customSpec: l.customSpec, tailoringStatus: TailoringStatus.MEASUREMENT_CHECK }
+                : {}),
             })),
           },
         },

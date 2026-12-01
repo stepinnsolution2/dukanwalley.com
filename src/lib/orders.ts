@@ -10,6 +10,7 @@ import {
   notifyVendorSkuSold,
 } from "@/lib/notify";
 import { toCents } from "@/lib/money";
+import { specText, type CustomSpec } from "@/lib/darzi/server";
 import { refundRedeemedPoints } from "@/lib/rewards";
 import type { GatewayStatus } from "@/lib/payments/common";
 import { sendSms, sendWhatsApp } from "@/lib/twilio";
@@ -247,6 +248,18 @@ export async function sendOrderNotifications(orderId: string) {
   }
 
   const total = formatMoney(order.market, order.total);
+  // Online Darzi lines: the full tailor specification, with a warning when no stitcher was chosen.
+  const custom = order.items.filter((i) => i.customSpec);
+  const noStitcher = custom.filter((i) => !(i.customSpec as CustomSpec).stitcher);
+  const customText = custom.length
+    ? "\n\n" +
+      [
+        noStitcher.length ? `⚠ ${noStitcher.length} custom suit(s) have NO STITCHER SELECTED. Assign one in Admin › Online Darzi.` : "",
+        ...custom.map((i) => `--- Custom shalwar kameez × ${i.quantity}\n${specText(i.customSpec as CustomSpec)}`),
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    : "";
   const results = await Promise.allSettled([
     ...[...vendors.values()].map((v) =>
       notifyVendorSkuSold({
@@ -264,7 +277,8 @@ export async function sendOrderNotifications(orderId: string) {
       total,
     }),
     alertCompanyOrderSummary(
-      `Order ${order.orderNumber} total ${total} (${order.paymentMethod}, ${order.status}). Buyer ${order.customerEmail}.`,
+      `Order ${order.orderNumber} total ${total} (${order.paymentMethod}, ${order.status}). Buyer ${order.customerEmail}.${customText}`,
+      noStitcher.length ? `New order ${order.orderNumber}: custom suit without a stitcher` : undefined,
     ),
   ]);
   for (const r of results) {

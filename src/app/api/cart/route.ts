@@ -14,6 +14,8 @@ import { pointsForAmount } from "@/lib/reward-rules";
 import { getEarnBps, getPointsBalance } from "@/lib/rewards";
 import { variantLabel, type VariantOptions } from "@/lib/variants";
 import { publicVendor } from "@/lib/vendor-slug";
+import { designOwnerWhere } from "@/lib/darzi/designs";
+import { designSummary, isDarziProduct } from "@/lib/darzi/server";
 
 const MAX_QTY = 99;
 
@@ -29,6 +31,17 @@ const cartInclude = {
         },
       },
       variant: true,
+      customDesign: {
+        select: {
+          id: true,
+          wearer: true,
+          colorName: true,
+          price: true,
+          previewKey: true,
+          fabric: { select: { name: true } },
+          stitcher: { select: { name: true } },
+        },
+      },
     },
     orderBy: { id: "asc" },
   },
@@ -38,6 +51,8 @@ const addSchema = z.object({
   productId: z.string().min(1),
   /** Required when the product has variants (size, colour…). */
   variantId: z.string().min(1).optional(),
+  /** Online Darzi: the saved design to stitch (required for the custom shalwar kameez product). */
+  customDesignId: z.string().min(1).optional(),
   quantity: z.number().int().min(1).max(MAX_QTY).default(1),
   guestEmail: z.string().email().optional(),
   guestPhone: z.string().min(5).optional(),
@@ -72,16 +87,20 @@ async function cartResponse(cart: LoadedCart) {
   const market = cart.items[0]?.product.vendor.market ?? (await getCurrentMarket());
   // Each line's price is its variant's price when set, else the product's.
   const namesFor = await attributeNameLookup();
-  const items = cart.items.map((i) => ({
+  const items = cart.items.map(({ customDesign: d, ...i }) => ({
     ...i,
     product: { ...i.product, vendor: publicVendor(i.product.vendor) },
-    unitPrice: Number(i.variant?.price ?? i.product.basePrice),
-    variantLabel: i.variant
-      ? variantLabel(
-          i.variant.options as VariantOptions,
-          namesFor(i.product.categoryId),
-        )
-      : null,
+    // An Online Darzi line costs what its design costs.
+    unitPrice: Number(d?.price ?? i.variant?.price ?? i.product.basePrice),
+    variantLabel: d
+      ? designSummary(d)
+      : i.variant
+        ? variantLabel(
+            i.variant.options as VariantOptions,
+            namesFor(i.product.categoryId),
+          )
+        : null,
+    customDesign: d ? { id: d.id, previewUrl: d.previewKey ? `/api/darzi/files/${d.previewKey}` : null } : null,
   }));
   const totalMinor = items.reduce((s, i) => s + toCents(i.unitPrice) * i.quantity, 0);
   const rewards = {
@@ -120,7 +139,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const { productId, variantId, quantity, guestEmail, guestPhone } = parsed.data;
+  const { productId, variantId, customDesignId, quantity, guestEmail, guestPhone } = parsed.data;
 
   const product = await prisma.product.findFirst({
     where: {
@@ -142,7 +161,20 @@ export async function POST(req: Request) {
   if (!product.variants.length && variantId) {
     return NextResponse.json({ error: "This product has no options" }, { status: 400 });
   }
-  const variantKey = variant?.id ?? "";
+  // A custom suit is added with the design it stitches; each design is its own cart line.
+  let design: { id: string } | null = null;
+  if (isDarziProduct(product)) {
+    design = customDesignId
+      ? await prisma.customDesign.findFirst({
+          where: { id: customDesignId, ...designOwnerWhere(await getOrCreateCartOwner()) },
+          select: { id: true },
+        })
+      : null;
+    if (!design) return NextResponse.json({ error: "Design your shalwar kameez first" }, { status: 400 });
+  } else if (customDesignId) {
+    return NextResponse.json({ error: "This product isn't custom stitched" }, { status: 400 });
+  }
+  const variantKey = design ? `design:${design.id}` : (variant?.id ?? "");
   const available = variant ? variant.stock : product.stock;
 
   const cart = await getOrCreateCart();
@@ -163,7 +195,7 @@ export async function POST(req: Request) {
 
   await prisma.cartItem.upsert({
     where: { cartId_productId_variantKey: { cartId: cart.id, productId, variantKey } },
-    create: { cartId: cart.id, productId, variantId: variant?.id, variantKey, quantity: newQty },
+    create: { cartId: cart.id, productId, variantId: variant?.id, variantKey, customDesignId: design?.id, quantity: newQty },
     update: { quantity: newQty },
   });
 

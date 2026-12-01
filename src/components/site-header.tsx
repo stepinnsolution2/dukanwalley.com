@@ -42,6 +42,7 @@ export async function SiteHeader() {
   // One list of links, shown inline on wider screens and in the Menu on phones.
   const links: { href: string; label: string; strong?: boolean }[] = [
     { href: "/products", label: "Shop" },
+    { href: "/darzi", label: "Online Darzi" },
     { href: "/sellers", label: "Sellers" },
     { href: "/favorites", label: "Favourites" },
     ...(!session

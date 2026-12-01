@@ -49,3 +49,8 @@ next-env.d.ts
 logins.rtf
 ~$*
 *.docx
+# local recovery credentials
+.managed-db-url.txt
+
+# private data files (phone numbers etc.) read by scripts
+/private/
