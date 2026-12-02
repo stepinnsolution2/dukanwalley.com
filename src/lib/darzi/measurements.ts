@@ -165,6 +165,23 @@ export function cleanMeasurements(input: unknown): Measurements {
  * Typical measurements for a body of this height, used to shape the 3D preview before the
  * customer has entered theirs (and for any they leave out).
  */
+/** Height the form starts from: an average man of 5′ 6″ (66 in); a boy of about 10 years. */
+export const DEFAULT_HEIGHT_IN: Record<Wearer, number> = { MAN: 66, BOY: 53 };
+
+/**
+ * Average sizes the measurement form starts with, so a customer only changes what differs.
+ * Rounded to ½ inch (weight to 1 kg) so the boxes show tidy numbers.
+ */
+export function defaultMeasurements(wearer: Wearer): Measurements {
+  const typical = typicalMeasurements(wearer, DEFAULT_HEIGHT_IN[wearer] * CM_PER_INCH);
+  const out: Measurements = {};
+  for (const def of MEASUREMENTS) {
+    const cm = typical[def.key];
+    out[def.key] = def.kg ? Math.round(cm) : Math.round((Math.round((cm / CM_PER_INCH) * 2) / 2) * CM_PER_INCH * 10) / 10;
+  }
+  return out;
+}
+
 export function typicalMeasurements(wearer: Wearer, heightCm?: number): Required<Measurements> {
   const h = heightCm ?? (wearer === "BOY" ? 135 : 173);
   const s = h / 173;

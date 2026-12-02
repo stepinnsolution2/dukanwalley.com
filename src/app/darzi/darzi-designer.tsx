@@ -23,6 +23,8 @@ import {
 import {
   MEASUREMENTS,
   checkMeasurements,
+  defaultMeasurements,
+  DEFAULT_HEIGHT_IN,
   feetAndInches,
   fromUnit,
   toUnit,
@@ -103,7 +105,9 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
     return base;
   });
   const [unit, setUnit] = useState<Unit>(start?.unit ?? "in");
-  const [values, setValues] = useState<Measurements>(start?.measurements ?? {});
+  // A new design starts from average sizes; they follow Man/Boy until the customer edits one.
+  const [values, setValues] = useState<Measurements>(() => start?.measurements ?? defaultMeasurements(start?.wearer ?? initialWearer));
+  const [usingDefaults, setUsingDefaults] = useState(!start?.measurements);
   /** What's typed in each box (in the shown unit), so partial input isn't reformatted while typing. */
   const [drafts, setDrafts] = useState<Partial<Record<MeasurementKey, string>>>({});
   const [activeField, setActiveField] = useState<MeasurementKey | null>("height");
@@ -192,7 +196,15 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
     const def = MEASUREMENTS.find((m) => m.key === key);
     return cm == null ? "" : String(toUnit(cm, unit, def));
   }
+  function chooseWearer(w: Wearer) {
+    setWearer(w);
+    if (usingDefaults) {
+      setValues(defaultMeasurements(w));
+      setDrafts({});
+    }
+  }
   function setMeasurement(key: MeasurementKey, text: string) {
+    setUsingDefaults(false);
     setDrafts((d) => ({ ...d, [key]: text }));
     const def = MEASUREMENTS.find((m) => m.key === key);
     const n = Number(text);
@@ -214,6 +226,7 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
     setWearer(p.wearer);
     setUnit(p.unit);
     setValues(p.values);
+    setUsingDefaults(false);
     setDrafts({});
     setProfileName(p.name);
   }
@@ -376,7 +389,7 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
               <p className="text-sm font-semibold">Who is it for?</p>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {(["MAN", "BOY"] as const).map((w) => (
-                  <Card key={w} selected={wearer === w} onClick={() => setWearer(w)}>
+                  <Card key={w} selected={wearer === w} onClick={() => chooseWearer(w)}>
                     <span className="block font-medium">{w === "MAN" ? "Man" : "Boy"}</span>
                     <span className="text-xs text-zinc-500">{w === "MAN" ? "Adult sizes" : "About 3 to 15 years"}</span>
                   </Card>
@@ -484,6 +497,12 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
               Measure over light clothing with a soft tape, as your local darzi would. Fields marked <span className="text-red-600">*</span> are needed;
               for the others the tailor uses standard sizes for your build.
             </p>
+            {usingDefaults ? (
+              <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                These are <strong>average sizes</strong> for a {wearer === "BOY" ? "boy" : "man"} of {feetAndInches(DEFAULT_HEIGHT_IN[wearer] * 2.54)} ({DEFAULT_HEIGHT_IN[wearer]} in).
+                Please replace them with your own measurements so your suit fits.
+              </p>
+            ) : null}
             <div className="grid gap-4 md:grid-cols-[1fr_140px]">
               <div className="space-y-5">
                 {(["body", "qameez", "shalwar"] as const).map((section) => (
