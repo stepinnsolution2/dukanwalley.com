@@ -54,3 +54,6 @@ logins.rtf
 
 # private data files (phone numbers etc.) read by scripts
 /private/
+
+# MediaPipe wasm, copied from node_modules by scripts/copy-mediapipe.mjs
+/public/mediapipe/wasm/

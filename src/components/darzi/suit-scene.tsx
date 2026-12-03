@@ -27,6 +27,7 @@ import {
   type Qameez,
 } from "./geometry";
 import { faceTexture, fabricTextures, type PhotoCrop } from "./textures";
+import type { HeadCutout } from "./head-cutout";
 
 export type SuitLook = {
   wearer: Wearer;
@@ -38,6 +39,8 @@ export type SuitLook = {
   skin: string;
   photo: HTMLImageElement | null;
   crop: PhotoCrop;
+  /** The customer's own head cut out of their photo; replaces the default head when set. */
+  head?: HeadCutout | null;
 };
 
 export type ViewName = "front" | "back" | "left" | "right" | "collar" | "cuff" | "full";
@@ -333,7 +336,84 @@ function Collar({ q, f, choice, trim }: { q: Qameez; f: Frame; choice: DesignCho
   );
 }
 
+/**
+ * The customer's real head (face and hair from their photo) in place of the default one: a cut-out
+ * that turns to face the camera, showing the hair-coloured outline from behind. Its size and
+ * place come from the face in the photo, fitted to the figure's head; the photo sliders fine-tune.
+ */
+function PhotoHead({ f, look, cut }: { f: Frame; look: SuitLook; cut: HeadCutout }) {
+  const head = headFrame(f);
+  const skin = useMemo(() => new THREE.MeshStandardMaterial({ color: look.skin, roughness: 0.6 }), [look.skin]);
+  const [frontTex, backTex] = useMemo(() => {
+    const make = (c: HTMLCanvasElement, mirror: boolean) => {
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      if (mirror) {
+        t.wrapS = THREE.RepeatWrapping;
+        t.repeat.x = -1;
+      }
+      return t;
+    };
+    return [make(cut.front, false), make(cut.back, true)];
+  }, [cut]);
+  const mats = useMemo(
+    () =>
+      [frontTex, backTex].map(
+        (map) => new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.08, side: THREE.DoubleSide, toneMapped: false }),
+      ),
+    [frontTex, backTex],
+  );
+  const plane = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+  useDispose(skin, frontTex, backTex, ...mats, plane);
+
+  // Hairline to chin is about 0.78 of the whole head's height; the chin sits at the bottom of the head.
+  const faceH = head.ry * 2 * 0.78 * look.crop.zoom;
+  const h = faceH / Math.max(0.05, cut.face.bottom - cut.face.top);
+  const w = h * cut.aspect;
+  const chinY = head.center.y - head.ry * 0.97;
+  const y = chinY - (0.5 - cut.face.bottom) * h - look.crop.y * head.ry * 2;
+  const x = -(cut.face.cx - 0.5) * w + look.crop.x * head.rx * 2;
+
+  const turn = useRef<THREE.Group>(null);
+  const front = useRef<THREE.Mesh>(null);
+  const back = useRef<THREE.Mesh>(null);
+  const camLocal = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    const g = turn.current;
+    if (!g?.parent) return;
+    camLocal.copy(camera.position);
+    g.parent.worldToLocal(camLocal);
+    const angle = Math.atan2(camLocal.x - head.center.x, camLocal.z - head.center.z);
+    g.rotation.y = angle;
+    const behind = Math.abs(angle) > 1.75;
+    if (front.current) front.current.visible = !behind;
+    if (back.current) back.current.visible = behind;
+  });
+
+  const neckR = f.neckR;
+  // The neck runs up behind the face, so its flat top never shows under the chin.
+  const neckTop = chinY + head.ry * 0.45;
+  return (
+    <group>
+      <mesh position={[0, (f.neckBase + neckTop) / 2, 0]} material={skin}>
+        <cylinderGeometry args={[neckR * 0.95, neckR, neckTop - f.neckBase, 24]} />
+      </mesh>
+      <group ref={turn} position={[head.center.x, 0, head.center.z]}>
+        {/* In front of the neck, roughly where the face would be. */}
+        <mesh ref={front} geometry={plane} material={mats[0]} position={[x, y, head.rz * 0.8]} scale={[w, h, 1]} />
+        <mesh ref={back} geometry={plane} material={mats[1]} position={[-x, y, head.rz * 0.8]} scale={[w, h, 1]} visible={false} />
+      </group>
+    </group>
+  );
+}
+
 function Head({ f, look }: { f: Frame; look: SuitLook }) {
+  if (look.head) return <PhotoHead f={f} look={look} cut={look.head} />;
+  return <DefaultHead f={f} look={look} />;
+}
+
+function DefaultHead({ f, look }: { f: Frame; look: SuitLook }) {
   const head = headFrame(f);
   const skin = useMemo(() => new THREE.MeshStandardMaterial({ color: look.skin, roughness: 0.6 }), [look.skin]);
   const faceTex = useMemo(() => faceTexture(look.skin, look.photo, look.crop, look.wearer), [look.skin, look.photo, look.crop, look.wearer]);

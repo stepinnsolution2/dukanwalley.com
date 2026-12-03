@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCart } from "@/components/cart-context";
 import { MeasureGuide } from "@/components/darzi/measure-guide";
 import { SuitPreview } from "@/components/darzi/suit-preview";
+import type { HeadCutout } from "@/components/darzi/head-cutout";
 import type { PreviewApi, SuitLook } from "@/components/darzi/suit-scene";
 import { DEFAULT_CROP, SKIN_TONES, skinFromPhoto, type PhotoCrop } from "@/components/darzi/textures";
 import {
@@ -122,6 +123,30 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [crop, setCrop] = useState<PhotoCrop>(DEFAULT_CROP);
   const [skin, setSkin] = useState(SKIN_TONES[1].hex);
+  /** The customer's head cut out of the photo (face and hair), worn by the 3D figure. */
+  const [headCut, setHeadCut] = useState<HeadCutout | null>(null);
+  const [cutStatus, setCutStatus] = useState<"idle" | "working" | "done" | "noface" | "failed">("idle");
+  const cutFor = useRef<HTMLImageElement | null>(null);
+
+  /** Cuts the head out of the photo in the browser; without a face found, the photo goes on the default head. */
+  function makeHeadCut(img: HTMLImageElement) {
+    cutFor.current = img;
+    setHeadCut(null);
+    setCutStatus("working");
+    import("@/components/darzi/head-cutout")
+      .then(({ cutOutHead }) => cutOutHead(img))
+      .then((cut) => {
+        if (cutFor.current !== img) return; // another photo was chosen meanwhile
+        if (!cut) return setCutStatus("noface");
+        setHeadCut(cut);
+        setCrop(DEFAULT_CROP);
+        setSkin(cut.skin);
+        setCutStatus("done");
+      })
+      .catch(() => {
+        if (cutFor.current === img) setCutStatus("failed");
+      });
+  }
 
   const [stitcherId, setStitcherId] = useState<string | null>(start?.stitcherId && stitchers.some((s) => s.id === start.stitcherId) ? start.stitcherId : null);
   const [askStitcher, setAskStitcher] = useState<null | "cart" | "save">(null);
@@ -139,7 +164,10 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
   useEffect(() => {
     if (!start?.photoUrl || photo) return;
     const img = new Image();
-    img.onload = () => setPhoto({ file: null, url: start.photoUrl!, img });
+    img.onload = () => {
+      setPhoto({ file: null, url: start.photoUrl!, img });
+      makeHeadCut(img);
+    };
     img.src = start.photoUrl;
   }, [start?.photoUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -170,8 +198,9 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
       skin,
       photo: photo?.img ?? null,
       crop,
+      head: photo ? headCut : null,
     }),
-    [wearer, body, choice, fabric, color, skin, photo, crop],
+    [wearer, body, choice, fabric, color, skin, photo, crop, headCut],
   );
 
   const price = useMemo(
@@ -253,6 +282,7 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
       } catch {
         // keep the chosen skin tone
       }
+      makeHeadCut(img);
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -265,6 +295,9 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
     setPhoto(null);
     setKeepPhotoFrom(null);
     setCrop(DEFAULT_CROP);
+    cutFor.current = null;
+    setHeadCut(null);
+    setCutStatus("idle");
   }
 
   async function submit(mode: "cart" | "save", stitcherConfirmed = false) {
@@ -639,7 +672,20 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={photo.url} alt="Your photo" className="h-24 w-24 rounded-lg object-cover" />
                 <div className="space-y-2 text-xs">
-                  <p className="text-zinc-600">Move and zoom until your face fills the head in the preview (use the Front or Collar view).</p>
+                  {cutStatus === "working" ? (
+                    <p className="text-teal-800">Fitting your head and hair onto the 3D figure… (the first time takes a few seconds)</p>
+                  ) : cutStatus === "done" ? (
+                    <p className="text-zinc-600">Your head and hair are on the figure. If needed, adjust the size and position (use the Front or Collar view).</p>
+                  ) : (
+                    <>
+                      {cutStatus === "noface" ? (
+                        <p className="text-amber-800">We couldn&apos;t find a face clearly in this photo, so it is shown on the default head. A front-facing photo in good light works best.</p>
+                      ) : cutStatus === "failed" ? (
+                        <p className="text-amber-800">Your device couldn&apos;t cut out your head, so the photo is shown on the default head.</p>
+                      ) : null}
+                      <p className="text-zinc-600">Move and zoom until your face fills the head in the preview (use the Front or Collar view).</p>
+                    </>
+                  )}
                   {(
                     [
                       ["zoom", "Zoom", 0.6, 6, 0.05],
