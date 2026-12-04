@@ -203,7 +203,14 @@ export type FabricPattern = (typeof FABRIC_PATTERNS)[number];
  * suit piece is bought either way). `productId` is the shop product the fabric is ordered from:
  * staff only, removed before the catalogue reaches shoppers.
  */
-export type FabricColor = { name: string; hex: string; price?: number; productId?: string };
+export type FabricColor = {
+  name: string;
+  hex: string;
+  price?: number;
+  productId?: string;
+  /** Close-up of this colour's real cloth (from its product photo), already in colour: not tinted. */
+  textureUrl?: string;
+};
 
 /** Fabric price for one suit in the chosen colour. */
 export function fabricPrice(fabric: Pick<FabricRow, "price" | "boyPrice">, color: Pick<FabricColor, "price"> | null | undefined, wearer: Wearer) {

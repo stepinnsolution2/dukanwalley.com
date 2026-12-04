@@ -15,13 +15,23 @@ export const sellableVendorWhere = {
   restriction: { in: [VendorRestriction.NONE, VendorRestriction.SUSPEND_PAYOUTS] },
 } satisfies Prisma.VendorProfileWhereInput;
 
-/** Products shoppers can see and buy in a market. */
+/** The Online Darzi store (see src/lib/darzi/server.ts). */
+export const DARZI_STORE_EMAIL = "online-darzi@marketplace.internal";
+
+/**
+ * Not the Online Darzi store: its one product only carries custom designs in carts and orders,
+ * and its page sends shoppers to the designer. Filtered on the vendor, which callers never
+ * override (they do set their own AND/OR on the product).
+ */
+export const notDarziVendorWhere = { NOT: { user: { email: DARZI_STORE_EMAIL } } } satisfies Prisma.VendorProfileWhereInput;
+
+/** Products shoppers can see and buy in a market (listings, search, recommendations). */
 export function storefrontProductWhere(market: MarketCode) {
   return {
     approvalStatus: "APPROVED",
     displayOnStorefront: true,
     availableForSale: true,
-    vendor: { ...sellableVendorWhere, market },
+    vendor: { ...sellableVendorWhere, ...notDarziVendorWhere, market },
   } satisfies Prisma.ProductWhereInput;
 }
 

@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { prisma } from "@/lib/db";
-import { categoryAndDescendantIds, sellableVendorWhere, storefrontProductWhere } from "@/lib/catalog";
+import { categoryAndDescendantIds, notDarziVendorWhere, sellableVendorWhere, storefrontProductWhere } from "@/lib/catalog";
 import { DEFAULT_MARKET } from "@/lib/markets";
 import { absoluteUrl } from "@/lib/seo";
 import { contentPath } from "@/lib/content";
@@ -12,7 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [products, categories, listedInDefaultMarket, stores, content] = await Promise.all([
     // Same visibility rule as the product page itself.
     prisma.product.findMany({
-      where: { approvalStatus: "APPROVED", displayOnStorefront: true, vendor: sellableVendorWhere },
+      where: { approvalStatus: "APPROVED", displayOnStorefront: true, vendor: { ...sellableVendorWhere, ...notDarziVendorWhere } },
       select: { slug: true, updatedAt: true, images: { orderBy: { sortOrder: "asc" }, select: { url: true }, take: 5 } },
       orderBy: { updatedAt: "desc" },
     }),

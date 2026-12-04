@@ -1,7 +1,7 @@
 // Online Darzi on the server: the store and product custom suits are sold as, the catalogue the
 // designer loads, and the specification copied onto an order for the tailor.
 import { prisma } from "@/lib/db";
-import { UNLIMITED_STOCK } from "@/lib/catalog";
+import { DARZI_STORE_EMAIL, UNLIMITED_STOCK } from "@/lib/catalog";
 import { BUSINESS } from "@/lib/seo";
 import { uniqueVendorSlug } from "@/lib/vendor-slug";
 import { KycStatus, ProductApprovalStatus, UserRole, VendorRestriction } from "@/generated/prisma/enums";
@@ -23,7 +23,7 @@ import { MEASUREMENTS, type Measurements } from "./measurements";
 /** Custom suits are sold as one product of an internal store, so cart, checkout and payouts just work. */
 export const DARZI_SOURCE = "darzi";
 const PRODUCT_REF = "custom-shalwar-kameez";
-const STORE_EMAIL = "online-darzi@marketplace.internal";
+const STORE_EMAIL = DARZI_STORE_EMAIL;
 const STORE_NAME = "Online Darzi";
 const CATEGORY_SLUG = "mens-fashion-shalwar-kameez";
 const SETTINGS_KEY = "DARZI_DEFAULTS";
@@ -195,7 +195,10 @@ export async function loadDarziCatalog() {
   ]);
   return {
     // The shop product behind each colour is for staff only.
-    fabrics: fabrics.map(fabricRow).map((f) => ({ ...f, colors: f.colors.map((c) => ({ name: c.name, hex: c.hex, ...(c.price != null ? { price: c.price } : {}) })) })),
+    fabrics: fabrics.map(fabricRow).map((f) => ({
+      ...f,
+      colors: f.colors.map((c) => ({ name: c.name, hex: c.hex, ...(c.price != null ? { price: c.price } : {}), ...(c.textureUrl ? { textureUrl: c.textureUrl } : {}) })),
+    })),
     stitchers: stitchers.map(stitcherRow),
     options: options.map(
       (o): OptionRow => ({ group: o.group, key: o.key, label: o.label, description: o.description, price: Number(o.price) }),
@@ -205,6 +208,16 @@ export async function loadDarziCatalog() {
 }
 
 export type DarziCatalog = Awaited<ReturnType<typeof loadDarziCatalog>>;
+
+/** The Online Darzi fabric and colour made from this shop product (an unstitched fabric), if any. */
+export async function darziFabricForProduct(productId: string) {
+  const fabric = await prisma.fabric.findFirst({
+    where: { isActive: true, colors: { array_contains: [{ productId }] } },
+    select: { id: true, name: true, colors: true },
+  });
+  const color = fabric && Array.isArray(fabric.colors) ? (fabric.colors as FabricColor[]).find((c) => c.productId === productId) : null;
+  return fabric && color ? { fabricId: fabric.id, fabricName: fabric.name, colorName: color.name } : null;
+}
 
 /** What the tailor needs, copied onto the order line so later edits to fabrics or stitchers don't change it. */
 export type CustomSpec = {

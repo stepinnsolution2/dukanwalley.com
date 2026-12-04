@@ -35,6 +35,8 @@ export type SuitLook = {
   choice: DesignChoice;
   pattern: string;
   textureUrl: string | null;
+  /** The texture is a photo of the real coloured cloth: shown as is, not tinted. */
+  textureColored?: boolean;
   colorHex: string;
   skin: string;
   photo: HTMLImageElement | null;
@@ -70,14 +72,14 @@ function useDispose(...items: Disposable[]) {
 }
 
 /** Fabric material: weave or the admin's texture photo, tinted to the chosen colour, with cloth sheen. */
-function useFabric(pattern: string, colorHex: string, textureUrl: string | null) {
+function useFabric(pattern: string, colorHex: string, textureUrl: string | null, textureColored = false) {
   const tex = useMemo(() => fabricTextures(pattern, textureUrl ? "#ffffff" : colorHex), [pattern, colorHex, textureUrl]);
   const material = useMemo(() => {
     const m = new THREE.MeshPhysicalMaterial({
       map: tex.map,
       normalMap: tex.normalMap,
       normalScale: new THREE.Vector2(0.55, 0.55),
-      color: textureUrl ? new THREE.Color(colorHex) : new THREE.Color("#ffffff"),
+      color: textureUrl && !textureColored ? new THREE.Color(colorHex) : new THREE.Color("#ffffff"),
       roughness: 0.86,
       sheen: 0.7,
       sheenRoughness: 0.65,
@@ -85,7 +87,7 @@ function useFabric(pattern: string, colorHex: string, textureUrl: string | null)
       side: THREE.DoubleSide,
     });
     return m;
-  }, [tex, colorHex, textureUrl]);
+  }, [tex, colorHex, textureUrl, textureColored]);
   // A texture photo replaces the drawn colour once loaded.
   useEffect(() => {
     if (!textureUrl) return;
@@ -486,7 +488,7 @@ function Suit({ look }: { look: SuitLook }) {
   const legs = useMemo(() => [shalwarLegGeometry(m, q, f, 1, style), shalwarLegGeometry(m, q, f, -1, style)], [m, q, f, style]);
   const seat = useMemo(() => shalwarSeatGeometry(m, q, f), [m, q, f]);
   useDispose(bodyGeo, seat, ...legs);
-  const { material, trim } = useFabric(look.pattern, look.colorHex, look.textureUrl);
+  const { material, trim } = useFabric(look.pattern, look.colorHex, look.textureUrl, look.textureColored);
   const skin = useMemo(() => new THREE.MeshStandardMaterial({ color: look.skin, roughness: 0.6 }), [look.skin]);
   const buttonMat = useMemo(() => {
     const b = BUTTON_COLORS[choice.options.buttonStyle ?? ""];

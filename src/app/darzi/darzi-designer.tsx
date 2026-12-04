@@ -59,6 +59,8 @@ type Props = {
   signedIn: boolean;
   start: DesignerStart | null;
   initialWearer: Wearer;
+  /** Opened from a fabric's product page: start with that fabric and colour. */
+  initialFabric?: { fabricId: string; colorName: string } | null;
 };
 
 const STEPS = ["Fabric", "Qameez", "Shalwar", "Measurements", "Your photo", "Stitcher", "Review"] as const;
@@ -81,17 +83,18 @@ function Card({ selected, onClick, children, disabled }: { selected: boolean; on
   );
 }
 
-export function DarziDesigner({ catalog, profiles, signedIn, start, initialWearer }: Props) {
+export function DarziDesigner({ catalog, profiles, signedIn, start, initialWearer, initialFabric }: Props) {
   const { fabrics, stitchers, options, defaults } = catalog;
   const { reload, openCart } = useCart();
   const preview = useRef<PreviewApi | null>(null);
 
   const [step, setStep] = useState(0);
   const [wearer, setWearer] = useState<Wearer>(start?.wearer ?? initialWearer);
-  const startFabric = fabrics.find((f) => f.id === start?.fabricId) ?? fabrics[0];
+  const wanted = start ? { fabricId: start.fabricId, colorName: start.colorName } : initialFabric;
+  const startFabric = fabrics.find((f) => f.id === wanted?.fabricId) ?? fabrics[0];
   const [fabricId, setFabricId] = useState(startFabric?.id ?? "");
   const [colorName, setColorName] = useState(
-    startFabric?.colors.some((c) => c.name === start?.colorName) ? start!.colorName : (startFabric?.colors[0]?.name ?? ""),
+    startFabric?.colors.some((c) => c.name === wanted?.colorName) ? wanted!.colorName : (startFabric?.colors[0]?.name ?? ""),
   );
   const [choice, setChoice] = useState<DesignChoice>(() => {
     const base = defaultChoice();
@@ -193,7 +196,9 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
       body,
       choice,
       pattern: fabric?.pattern ?? "plain",
-      textureUrl: fabric?.textureUrl ?? null,
+      // A colour's own cloth photo wins over the fabric's (greyscale, tinted) texture.
+      textureUrl: color?.textureUrl ?? fabric?.textureUrl ?? null,
+      textureColored: !!color?.textureUrl,
       colorHex: color?.hex ?? "#e8e4da",
       skin,
       photo: photo?.img ?? null,

@@ -20,10 +20,10 @@ export const metadata: Metadata = {
   alternates: { canonical: "/darzi" },
 };
 
-type Props = { searchParams: Promise<{ design?: string; for?: string }> };
+type Props = { searchParams: Promise<{ design?: string; for?: string; fabric?: string; color?: string }> };
 
 export default async function DarziPage({ searchParams }: Props) {
-  const { design: designId, for: forWho } = await searchParams;
+  const { design: designId, for: forWho, fabric: fabricParam, color: colorParam } = await searchParams;
   const session = await auth();
   const catalog = await loadDarziCatalog();
 
@@ -75,6 +75,7 @@ export default async function DarziPage({ searchParams }: Props) {
           signedIn={!!session?.user?.id}
           start={start}
           initialWearer={forWho === "boy" ? "BOY" : "MAN"}
+          initialFabric={fabricParam ? { fabricId: fabricParam, colorName: colorParam ?? "" } : null}
         />
       </main>
       <SiteFooter />

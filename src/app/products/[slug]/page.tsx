@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 import { FavoriteButton } from "@/components/favorite-button";
 import { JsonLd } from "@/components/json-ld";
@@ -22,6 +22,7 @@ import { ProductViewTracker } from "./product-detail-client";
 import { ProductGallery } from "./product-gallery";
 import { ProductSelectionProvider } from "./product-selection";
 import { PAGE_WIDE } from "@/lib/page-layout";
+import { darziFabricForProduct, isDarziProduct } from "@/lib/darzi/server";
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +83,11 @@ export default async function ProductPage({ params }: Props) {
   const { slug } = await params;
   const product = await getProduct(slug);
   if (!product) notFound();
+  // The Online Darzi product only carries custom designs: its page is the designer.
+  if (isDarziProduct(product)) permanentRedirect("/darzi");
   const productMarket = product.vendor.market;
+  // An unstitched fabric that Online Darzi stitches: offer to see it as a suit in 3D.
+  const darziFabric = await darziFabricForProduct(product.id);
 
   // Option picker: one row per variant attribute the product uses (Size, Color…).
   const variants = product.variants.map((v) => ({
@@ -316,6 +321,21 @@ export default async function ProductPage({ params }: Props) {
                     {product.showStockCount ? `${product.stock} in stock` : "In stock"}
                   </p>
                 )}
+                {darziFabric ? (
+                  <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50 p-4">
+                    <p className="font-semibold text-teal-900">Get this fabric stitched to your size</p>
+                    <p className="mt-1 text-sm text-teal-900/80">
+                      See this {darziFabric.fabricName.toLowerCase()} in {darziFabric.colorName.toLowerCase()} as a shalwar kameez on you in 3D, choose
+                      the collar, cuffs and pockets, and our tailor stitches it to your measurements.
+                    </p>
+                    <Link
+                      href={`/darzi?fabric=${encodeURIComponent(darziFabric.fabricId)}&color=${encodeURIComponent(darziFabric.colorName)}`}
+                      className="mt-3 inline-block rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+                    >
+                      See it on you in 3D
+                    </Link>
+                  </div>
+                ) : null}
               </div>
             </div>
           </div>

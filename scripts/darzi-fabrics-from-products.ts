@@ -4,11 +4,40 @@
 // several products the cheapest is used. Products whose colour isn't known are listed and left out.
 // Re-runnable: fabrics are matched by name and their colours rebuilt.
 //
+// Each colour also gets a close-up of the real cloth for the 3D preview: the middle of its product
+// photo, cropped square. It is kept on later runs (while its product and file stay the same), and
+// made as soon as a colour's product has a photo, so re-run after photos are added or restored.
+//
 //   npx tsx scripts/darzi-fabrics-from-products.ts [--dry-run] [--deactivate-samples]
 // --deactivate-samples: hides the placeholder fabrics from scripts/seed-darzi.ts.
 import "dotenv/config";
 import { prisma } from "../src/lib/db";
+import path from "path";
+import sharp from "sharp";
+import { saveProcessedImage } from "../src/lib/storage";
+import { slugify } from "../src/lib/slug";
+import type { FabricColor } from "../src/lib/darzi/catalog";
 import { mediaFileExists } from "./lib/photo-restore";
+
+const uploadRoot = () => path.resolve(process.env.UPLOAD_DIR ?? path.join(process.cwd(), "uploads"));
+
+/**
+ * Close-up of the cloth: a square from the middle of the product photo (where a folded suit piece
+ * shows plain fabric, away from labels and edges), 512 px, for the 3D preview to repeat.
+ */
+async function clothTexture(imageUrl: string, name: string) {
+  const file = path.join(uploadRoot(), decodeURIComponent(imageUrl.replace(/^\/api\/media\//, "").split("?")[0]));
+  const img = sharp(file);
+  const { width = 0, height = 0 } = await img.metadata();
+  const side = Math.round(Math.min(width, height) * 0.32);
+  if (side < 64) return null;
+  const data = await img
+    .extract({ left: Math.round((width - side) / 2), top: Math.round((height - side) / 2), width: side, height: side })
+    .resize(512, 512)
+    .webp({ quality: 85 })
+    .toBuffer();
+  return saveProcessedImage(data, `cloth-${slugify(name)}`, "webp");
+}
 
 const CATEGORY = "mens-fashion-unstitched-fabric";
 const DRY = process.argv.includes("--dry-run");
@@ -90,6 +119,20 @@ async function main() {
     const colours = byType.get(type.name);
     if (!colours?.size) continue;
     const list = COLOURS.filter((c) => colours.has(c.name)).map((c) => colours.get(c.name)!);
+    const existing = DRY ? null : await prisma.fabric.findFirst({ where: { name: type.name, isSample: false } });
+    const before = new Map(((existing?.colors ?? []) as FabricColor[]).map((c) => [c.productId, c.textureUrl]));
+    const textures = new Map<string, string>();
+    for (const c of list) {
+      const kept = before.get(c.productId);
+      if (kept && mediaFileExists(kept)) textures.set(c.productId, kept);
+      else if (c.image && !DRY) {
+        const made = await clothTexture(c.image, `${type.name} ${c.colour.name}`).catch((e) => {
+          console.log(`  texture failed for ${c.colour.name}: ${(e as Error).message}`);
+          return null;
+        });
+        if (made) textures.set(c.productId, made);
+      }
+    }
     const data = {
       name: type.name,
       description: type.description,
@@ -99,7 +142,13 @@ async function main() {
       pattern: type.pattern,
       isPremium: false,
       imageUrl: list.find((c) => c.image)?.image ?? null,
-      colors: list.map((c) => ({ name: c.colour.name, hex: c.colour.hex, price: c.price, productId: c.productId })),
+      colors: list.map((c) => ({
+        name: c.colour.name,
+        hex: c.colour.hex,
+        price: c.price,
+        productId: c.productId,
+        ...(textures.has(c.productId) ? { textureUrl: textures.get(c.productId) } : {}),
+      })),
       price: Math.min(...list.map((c) => c.price)),
       boyPrice: null,
       isSample: false,
@@ -107,9 +156,8 @@ async function main() {
       sortOrder: (i + 1) * 10,
     };
     console.log(`\n${type.name}: ${list.length} colours, from Rs ${data.price}`);
-    for (const c of list) console.log(`  ${c.colour.name.padEnd(12)} Rs ${String(c.price).padEnd(5)} ← ${c.product}`);
+    for (const c of list) console.log(`  ${c.colour.name.padEnd(12)} Rs ${String(c.price).padEnd(5)} ${textures.has(c.productId) ? "cloth photo" : "colour only"} ← ${c.product}`);
     if (DRY) continue;
-    const existing = await prisma.fabric.findFirst({ where: { name: type.name, isSample: false } });
     if (existing) await prisma.fabric.update({ where: { id: existing.id }, data });
     else await prisma.fabric.create({ data });
   }
