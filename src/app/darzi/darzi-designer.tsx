@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { PhotoWelcome } from "./photo-welcome";
 import { useCart } from "@/components/cart-context";
 import { MeasureGuide } from "@/components/darzi/measure-guide";
 import { SuitPreview } from "@/components/darzi/suit-preview";
@@ -62,6 +63,15 @@ type Props = {
   /** Opened from a fabric's product page: start with that fabric and colour. */
   initialFabric?: { fabricId: string; colorName: string } | null;
 };
+
+const PHOTO_ASKED = "dw_darzi_photo_asked";
+const WIDE = "(min-width: 1024px)";
+function subscribeWide(cb: () => void) {
+  const mq = window.matchMedia(WIDE);
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+const isWide = () => window.matchMedia(WIDE).matches;
 
 const STEPS = ["Fabric", "Qameez", "Shalwar", "Measurements", "Your photo", "Stitcher", "Review"] as const;
 
@@ -157,7 +167,43 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<null | "cart" | "saved">(null);
-  const [showPreviewMobile, setShowPreviewMobile] = useState(true);
+
+  // Photo prompt: on arrival (once per visit) and from the "Your photo" step.
+  const [askPhoto, setAskPhoto] = useState<null | "intro" | "change">(null);
+  useEffect(() => {
+    if (start?.photoUrl) return;
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem(PHOTO_ASKED) === "1";
+    } catch {}
+    if (seen) return;
+    const t = window.setTimeout(() => setAskPhoto("intro"), 500);
+    return () => window.clearTimeout(t);
+  }, [start?.photoUrl]);
+  function closePhotoAsk() {
+    setAskPhoto(null);
+    try {
+      sessionStorage.setItem(PHOTO_ASKED, "1");
+    } catch {}
+  }
+
+  // Phones: the preview sits at the top; once scrolled past, it floats in a small window that can
+  // be hidden (a tab stays on the right edge) or made full screen.
+  const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
+  const slot = useRef<HTMLDivElement>(null);
+  const [scrolledPast, setScrolledPast] = useState(false);
+  const [floatMode, setFloatMode] = useState<"window" | "hidden">("window");
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => {
+    const el = slot.current;
+    if (wide || !el) return;
+    const io = new IntersectionObserver(([e]) => setScrolledPast(e.intersectionRatio < 0.4 && e.boundingClientRect.top < 0), {
+      threshold: [0, 0.2, 0.4, 0.6, 1],
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [wide]);
+  const floating = !wide && scrolledPast && !fullScreen;
 
   const fabric = fabrics.find((f) => f.id === fabricId) ?? null;
   const color = fabric?.colors.find((c) => c.name === colorName) ?? fabric?.colors[0] ?? null;
@@ -643,10 +689,15 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
               </label>
             </div>
             <div className="flex flex-wrap gap-2">
-              {[
-                { full: false, label: "Upload face photo" },
-                { full: true, label: "Upload full-body photo" },
-              ].map(({ full, label }) => (
+              <button
+                type="button"
+                disabled={!consent}
+                onClick={() => setAskPhoto("change")}
+                className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white disabled:bg-zinc-100 disabled:text-zinc-400"
+              >
+                Take a selfie or upload a face photo
+              </button>
+              {[{ full: true, label: "Upload full-body photo" }].map(({ full, label }) => (
                 <label
                   key={label}
                   className={`cursor-pointer rounded-lg border px-3 py-2 text-sm font-medium ${consent ? "border-teal-600 text-teal-800 hover:bg-teal-50" : "cursor-not-allowed border-zinc-200 text-zinc-400"}`}
@@ -858,16 +909,76 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
 
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-6">
-      {/* Preview: on top on phones (can be hidden), on the right on wide screens. */}
+      {/* Preview: on the right on wide screens. On phones at the top of the page, then (once
+          scrolled past) in a floating window; the same 3D view moves, it is never drawn twice. */}
       <div className="lg:order-2">
-        <div className="sticky top-0 z-10 -mx-3 bg-zinc-50 px-3 pb-2 sm:-mx-4 sm:px-4 lg:top-4 lg:mx-0 lg:bg-transparent lg:px-0">
-          <button type="button" onClick={() => setShowPreviewMobile((x) => !x)} className="mb-1 text-xs font-medium text-teal-700 lg:hidden">
-            {showPreviewMobile ? "Hide 3D preview" : "Show 3D preview"}
-          </button>
-          <div className={`${showPreviewMobile ? "h-[46vh]" : "hidden"} lg:block lg:h-[calc(100vh-6rem)] lg:max-h-[820px]`}>
-            <SuitPreview look={look} apiRef={preview} />
+        <div ref={slot} className="h-[46vh] lg:sticky lg:top-4 lg:h-[calc(100vh-6rem)] lg:max-h-[820px]">
+          <div
+            className={
+              fullScreen
+                ? "fixed inset-0 z-[55] flex flex-col bg-white p-2"
+                : floating
+                  ? floatMode === "hidden"
+                    ? "hidden"
+                    : "fixed right-2 top-[4.5rem] z-[45] flex h-[min(46vh,400px)] w-[min(62vw,300px)] flex-col overflow-hidden rounded-2xl border border-zinc-300 bg-white shadow-2xl"
+                  : "relative flex h-full flex-col"
+            }
+          >
+            {!wide && (floating || fullScreen) ? (
+              <div className="flex items-center justify-between gap-1 border-b border-zinc-200 bg-white px-2 py-1">
+                <span className="text-xs font-semibold text-zinc-700">Your 3D preview</span>
+                <span className="flex gap-1">
+                  {!fullScreen ? (
+                    <button type="button" onClick={() => setFloatMode("hidden")} aria-label="Hide 3D preview" className="rounded-md p-1.5 text-zinc-600 hover:bg-zinc-100">
+                      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden>
+                        <path d="M5 12h14" />
+                      </svg>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setFullScreen((x) => !x)}
+                    aria-label={fullScreen ? "Make 3D preview small" : "Make 3D preview full screen"}
+                    className="rounded-md p-1.5 text-zinc-600 hover:bg-zinc-100"
+                  >
+                    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                      {fullScreen ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+                    </svg>
+                  </button>
+                </span>
+              </div>
+            ) : null}
+            <div className="relative min-h-0 flex-1">
+              <SuitPreview look={look} apiRef={preview} compact={floating} />
+              {!wide && !floating && !fullScreen ? (
+                <button
+                  type="button"
+                  onClick={() => setFullScreen(true)}
+                  aria-label="Make 3D preview full screen"
+                  className="absolute right-2 top-2 rounded-full bg-white/90 p-2 text-zinc-700 shadow-sm"
+                >
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+                  </svg>
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
+        {floating && floatMode === "hidden" ? (
+          <button
+            type="button"
+            onClick={() => setFloatMode("window")}
+            aria-label="Show 3D preview"
+            className="fixed right-0 top-1/2 z-[45] flex -translate-y-1/2 flex-col items-center gap-0.5 rounded-l-xl bg-teal-700 px-2 py-3 text-white shadow-lg"
+          >
+            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+              <circle cx="12" cy="4.5" r="2.5" />
+              <path d="M8 21V12L6 13V9l3-2h6l3 2v4l-2-1v9M10 21v-6h4v6" />
+            </svg>
+            <span className="text-[10px] font-bold">3D</span>
+          </button>
+        ) : null}
       </div>
 
       <div className="mt-3 lg:order-1 lg:mt-0">
@@ -945,6 +1056,16 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
           </div>
         </div>
       </div>
+
+      {askPhoto ? (
+        <PhotoWelcome
+          intro={askPhoto === "intro"}
+          consent={consent}
+          onConsent={setConsent}
+          onPhoto={(file) => pickPhoto(file, false)}
+          onClose={closePhotoAsk}
+        />
+      ) : null}
 
       {askStitcher ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="ask-stitcher">

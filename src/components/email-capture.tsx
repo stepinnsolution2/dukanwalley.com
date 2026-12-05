@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 
-/** Pages where it never shows: buying, accounts and staff areas. */
-const QUIET_PATHS = /^\/(checkout|cart|admin|vendor|sales|auth|account|orders|unsubscribe)(\/|$)/;
+/** Pages where it never shows: buying, accounts, staff areas and the Online Darzi designer (it has its own photo prompt). */
+const QUIET_PATHS = /^\/(checkout|cart|admin|vendor|sales|auth|account|orders|unsubscribe|darzi)(\/|$)/;
 const KEY = "dw_email_capture";
 /** Shown once the visitor has been idle this long (they've stopped to look around)… */
 const IDLE_MS = 6_000;

@@ -48,7 +48,16 @@ function FlatPreview({ look }: { look: SuitLook }) {
   );
 }
 
-export function SuitPreview({ look, apiRef }: { look: SuitLook; apiRef: React.RefObject<PreviewApi | null> }) {
+export function SuitPreview({
+  look,
+  apiRef,
+  compact = false,
+}: {
+  look: SuitLook;
+  apiRef: React.RefObject<PreviewApi | null>;
+  /** Small floating window: fewer captions, one scrollable row of view buttons. */
+  compact?: boolean;
+}) {
   // null on the server and during hydration; the real check runs only in the browser.
   const webgl = useSyncExternalStore<boolean | null>(noSubscribe, hasWebGL, () => null);
   const [spin, setSpin] = useState(false);
@@ -64,14 +73,16 @@ export function SuitPreview({ look, apiRef }: { look: SuitLook; apiRef: React.Re
             <p className="mt-2 text-center text-xs text-zinc-600">Your device can&apos;t show the 3D preview, so this is a simple drawing. Your order will be stitched exactly as chosen.</p>
           </div>
         )}
-        {webgl ? (
+        {webgl && !compact ? (
           <p className="pointer-events-none absolute left-3 top-3 rounded-full bg-white/80 px-2.5 py-1 text-[11px] text-zinc-600 shadow-sm">
             Drag to turn · pinch or scroll to zoom
           </p>
         ) : null}
       </div>
       {webgl ? (
-        <div className="flex flex-wrap items-center justify-center gap-1.5 border-t border-zinc-200 bg-white/90 p-2">
+        <div
+          className={`flex items-center gap-1.5 border-t border-zinc-200 bg-white/90 ${compact ? "overflow-x-auto p-1.5" : "flex-wrap justify-center p-2"}`}
+        >
           {VIEWS.map(({ v, label }) => (
             <button
               key={v}
@@ -80,7 +91,7 @@ export function SuitPreview({ look, apiRef }: { look: SuitLook; apiRef: React.Re
                 setSpin(false);
                 apiRef.current?.setView(v);
               }}
-              className="rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-700 hover:border-teal-500 hover:text-teal-800"
+              className="shrink-0 rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-700 hover:border-teal-500 hover:text-teal-800"
             >
               {label}
             </button>
@@ -89,15 +100,17 @@ export function SuitPreview({ look, apiRef }: { look: SuitLook; apiRef: React.Re
             type="button"
             onClick={() => setSpin((x) => !x)}
             aria-pressed={spin}
-            className={`rounded-full border px-3 py-1 text-xs font-medium ${spin ? "border-teal-600 bg-teal-600 text-white" : "border-zinc-300 bg-white text-zinc-700"}`}
+            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${spin ? "border-teal-600 bg-teal-600 text-white" : "border-zinc-300 bg-white text-zinc-700"}`}
           >
             360° turn
           </button>
         </div>
       ) : null}
-      <p className="bg-white/90 px-3 pb-2 text-center text-[11px] text-zinc-500">
-        Virtual preview for style and colour only. The actual fit comes from your measurements.
-      </p>
+      {compact ? null : (
+        <p className="bg-white/90 px-3 pb-2 text-center text-[11px] text-zinc-500">
+          Virtual preview for style and colour only. The actual fit comes from your measurements.
+        </p>
+      )}
     </div>
   );
 }
