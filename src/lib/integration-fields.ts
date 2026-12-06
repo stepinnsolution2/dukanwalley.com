@@ -17,7 +17,7 @@ export type IntegrationField = {
 };
 
 export type IntegrationGroup = {
-  id: "checkout" | "marketing" | "jazzcash" | "easypaisa" | "cards" | "email" | "analytics" | "ai";
+  id: "checkout" | "returns" | "marketing" | "jazzcash" | "easypaisa" | "cards" | "email" | "analytics" | "ai";
   title: string;
   description: string;
   fields: readonly IntegrationField[];
@@ -35,6 +35,9 @@ const MODE = [
   { value: "production", label: "Production (real payments)" },
 ] as const;
 
+/** Days a shopper has to return an item when nothing is saved in Admin › Settings › Returns. */
+export const RETURN_DAYS_DEFAULT = 7;
+
 export const COD_NOTE_DEFAULT =
   "COD (Cash on Delivery) is a payment option that allows the buyer to pay when the product is delivered to customer. Once the courier has received the money, only then will he give the parcel to the customer.";
 
@@ -50,6 +53,21 @@ export const INTEGRATION_GROUPS: readonly IntegrationGroup[] = [
         multiline: true,
         defaultValue: COD_NOTE_DEFAULT,
         help: "Shown under the payment choice when the buyer picks Cash on Delivery. Clear the box and save to go back to the default text; type a single - to show no note.",
+      },
+    ],
+    required: [],
+  },
+  {
+    id: "returns",
+    title: "Returns",
+    description: "The return period promised to shoppers.",
+    fields: [
+      {
+        key: "RETURN_DAYS",
+        label: "Return period (days)",
+        defaultValue: String(RETURN_DAYS_DEFAULT),
+        placeholder: String(RETURN_DAYS_DEFAULT),
+        help: "Shown as “7-day easy returns” in the strip at the top of the shop, and wherever the Return & Refund Policy page (Admin › Pages & blog) writes {{return_days}}. Clear the box and save to go back to 7.",
       },
     ],
     required: [],

@@ -259,6 +259,9 @@ model Product {
   basePrice           Decimal               @db.Decimal(12, 2)
   /// Optional "was" price shown crossed out; only shown when above the selling price.
   compareAtPrice      Decimal?              @db.Decimal(12, 2)
+  /// What one unit costs the business (supplier price etc.), for the profit report. Owner-only:
+  /// never shown to shoppers, vendors or staff below the owner.
+  costPrice           Decimal?              @db.Decimal(12, 2)
   /// Sales tax / VAT rate already included in basePrice (prices are tax-inclusive).
   salesTaxBps         Int                   @default(0)
   sku                 String?
@@ -516,6 +519,9 @@ model OrderItem {
   quantity             Int
   taxBps               Int
   commissionBpsApplied Int     @default(0)
+  /// Product cost per unit when ordered (copy of Product.costPrice), so later cost changes
+  /// don't rewrite past profit. Null when no cost was set then.
+  unitCost             Decimal? @db.Decimal(12, 2)
   /// Variant bought, if any. No foreign key: order history survives the variant being removed.
   variantId            String?
   /// e.g. "Size: 41 · Color: Yellow" (also appended to `title`).

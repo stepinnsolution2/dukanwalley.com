@@ -9,6 +9,7 @@ import { prisma } from "../src/lib/db";
 import { readFirstSheet } from "../src/lib/importers/xlsx";
 import { ensureHouseStore, importMarkazProducts, parseShopifyRows } from "../src/lib/importers/markaz";
 import { seedCategories } from "../prisma/seed-categories";
+type CategoryClient = Parameters<typeof seedCategories>[0];
 
 function arg(name: string) {
   const i = process.argv.indexOf(name);
@@ -40,7 +41,7 @@ async function main() {
   console.log(`${products.length} products in ${file}${dryRun ? " (dry run: no products are saved)" : ""}\n`);
 
   // Categories the import maps to (idempotent, so also done for a dry run).
-  await seedCategories(prisma);
+  await seedCategories(prisma as unknown as CategoryClient); // the cost-price omit only affects products
   await addMissingSizeOptions();
   const store = dryRun
     ? ((await prisma.vendorProfile.findFirst({ where: { user: { email: "house-store@marketplace.internal" } } })) ?? { id: "dry-run" })

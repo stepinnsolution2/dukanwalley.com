@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
-import { INTEGRATION_KEYS, SECRET_KEYS } from "@/lib/integration-fields";
+import { INTEGRATION_KEYS, RETURN_DAYS_DEFAULT, SECRET_KEYS } from "@/lib/integration-fields";
 
 // Gateway and SMTP settings saved from Admin › Settings, stored in PlatformSetting "INTEGRATIONS".
 // Secrets are encrypted with AES-256-GCM; a saved value wins over the .env variable of the same name.
@@ -72,6 +72,12 @@ export async function integrationSettings(): Promise<IntegrationSettings> {
   return Object.fromEntries(INTEGRATION_KEYS.map((k) => [k, saved[k] || process.env[k] || undefined]));
 }
 
+/** The return period in days (Admin › Settings › Returns), 7 when unset. */
+export async function returnDays(): Promise<number> {
+  const n = Number((await integrationSettings()).RETURN_DAYS);
+  return Number.isInteger(n) && n >= 1 ? n : RETURN_DAYS_DEFAULT;
+}
+
 /** What the admin page may show: non-secret values, and only whether each secret is set. */
 export async function integrationSettingsForAdmin() {
   const saved = await savedSettings();
@@ -93,6 +99,9 @@ export function validateIntegrationValue(key: string, value: string): string | n
   }
   if (key === "GA_MEASUREMENT_ID" && !/^G-[A-Z0-9]{4,20}$/.test(value)) return "Looks like G-XXXXXXXXXX";
   if (key === "FREE_GIFT_MIN_ORDER" && !/^\d{1,7}$/.test(value)) return "Amount in rupees, e.g. 2500";
+  if (key === "RETURN_DAYS" && !(/^\d{1,3}$/.test(value) && Number(value) >= 1 && Number(value) <= 365)) {
+    return "Number of days, from 1 to 365, e.g. 7";
+  }
   if (key === "MARKETING_DAILY_LIMIT" && !/^\d{1,6}$/.test(value)) return "A whole number, e.g. 80";
   if (/_SITE_VERIFICATION$/.test(key) && !/^[A-Za-z0-9_-]{10,120}$/.test(value)) return "Paste the code from the verification tag";
   if (key === "SMTP_PORT" && !/^\d{2,5}$/.test(value)) return "Port must be a number, e.g. 465 or 587";

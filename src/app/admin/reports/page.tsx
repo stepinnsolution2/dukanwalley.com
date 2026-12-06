@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
+import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
+import { can } from "@/lib/permissions";
 
 export default function AdminReportsPage() {
+  const { data: session } = useSession();
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   useEffect(() => {
     void (async () => {
@@ -20,7 +24,14 @@ export default function AdminReportsPage() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-semibold">Reports</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Reports</h1>
+        {can(session?.user?.role, "finance:view") ? (
+          <Link href="/admin/profit" className="rounded-lg border border-teal-700 px-3 py-1.5 text-sm font-medium text-teal-800">
+            Most profitable products →
+          </Link>
+        ) : null}
+      </div>
       <div className="grid gap-6 md:grid-cols-2">
         <div className="rounded-xl border border-zinc-200 bg-white p-5">
           <h2 className="font-semibold text-zinc-900">Most sold SKUs</h2>

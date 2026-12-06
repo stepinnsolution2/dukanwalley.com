@@ -8,6 +8,7 @@ import "dotenv/config";
 import { prisma } from "../src/lib/db";
 import { deleteStoredMedia } from "../src/lib/storage";
 import { seedCategories } from "../prisma/seed-categories";
+type CategoryClient = Parameters<typeof seedCategories>[0];
 
 async function main() {
   const confirm = process.argv.includes("--confirm");
@@ -51,7 +52,7 @@ async function main() {
   for (const url of new Set(media)) if (await deleteStoredMedia(url)) removed++;
   console.log(`Deleted ${counts.products} products, ${counts.categories} categories and ${removed} uploaded files.`);
 
-  await seedCategories(prisma);
+  await seedCategories(prisma as unknown as CategoryClient); // the cost-price omit only affects products
   const roots = await prisma.category.count({ where: { parentId: null } });
   const total = await prisma.category.count();
   console.log(`Created ${roots} main categories and ${total - roots} subcategories.`);

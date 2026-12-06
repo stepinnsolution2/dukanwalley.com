@@ -19,6 +19,7 @@ import { getPointsBalance, redeemPoints } from "@/lib/rewards";
 import { variantLabel, type VariantOptions } from "@/lib/variants";
 import { buildCustomSpec, designSummary, isDarziProduct, type CustomSpec } from "@/lib/darzi/server";
 import { PaymentMethod, OrderStatus, TailoringStatus } from "@/generated/prisma/enums";
+import type { Prisma } from "@/generated/prisma/client";
 
 // Country comes from the cart's market, not from the client.
 const addressSchema = z.object({
@@ -70,6 +71,8 @@ export async function POST(req: Request) {
           items: {
             include: {
               product: {
+                // Cost price is left out of queries by default; the order line keeps a copy.
+                omit: { costPrice: false },
                 include: {
                   vendor: true,
                   variants: { select: { id: true } },
@@ -120,6 +123,8 @@ export async function POST(req: Request) {
     quantity: number;
     taxBps: number;
     commissionBps: number;
+    /** Product cost per unit; null for Online Darzi lines (their price is the design's). */
+    unitCost: Prisma.Decimal | null;
     unlimited: boolean;
     customDesignId: string | null;
     customSpec: CustomSpec | null;
@@ -172,6 +177,7 @@ export async function POST(req: Request) {
       productId: p.id,
       vendorId: p.vendorId,
       unlimited: p.unlimitedStock,
+      unitCost: design ? null : p.costPrice,
       title: label ? `${p.name} (${label})` : p.name,
       variantId: item.variant?.id ?? null,
       variantLabel: label,
@@ -231,6 +237,7 @@ export async function POST(req: Request) {
               quantity: l.quantity,
               taxBps: l.taxBps,
               commissionBpsApplied: l.commissionBps,
+              unitCost: l.unitCost,
               variantId: l.variantId,
               variantLabel: l.variantLabel,
               ...(l.customSpec

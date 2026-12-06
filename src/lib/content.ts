@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { prisma } from "@/lib/db";
+import { returnDays } from "@/lib/integration-settings";
 
 // Info pages (/about, /return-policy…) and blog posts (/blog/<slug>) written in Admin › Content.
 
@@ -21,9 +22,21 @@ export function validSlug(slug: string, kind: ContentKind): string | null {
   return null;
 }
 
-export const getPublishedPage = cache((slug: string) =>
-  prisma.contentPage.findFirst({ where: { kind: "page", slug, status: "published" } }),
-);
+/**
+ * Published info page, with {{return_days}} replaced by the return period from
+ * Admin › Settings › Returns, so the policy page follows the setting.
+ */
+export const getPublishedPage = cache(async (slug: string) => {
+  const page = await prisma.contentPage.findFirst({ where: { kind: "page", slug, status: "published" } });
+  if (!page) return null;
+  const fill = await placeholderFiller();
+  return { ...page, body: fill(page.body), seoDescription: page.seoDescription && fill(page.seoDescription), excerpt: page.excerpt && fill(page.excerpt) };
+});
+
+async function placeholderFiller() {
+  const days = String(await returnDays());
+  return (text: string) => text.replace(/\{\{\s*return_days\s*\}\}/gi, days);
+}
 
 export const getPublishedPost = cache((slug: string) =>
   prisma.contentPage.findFirst({ where: { kind: "post", slug, status: "published" } }),
