@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
 import { INTEGRATION_KEYS, RETURN_DAYS_DEFAULT, SECRET_KEYS } from "@/lib/integration-fields";
+import { normalizeMobile } from "@/lib/markets";
+import { BUSINESS } from "@/lib/seo";
 
 // Gateway and SMTP settings saved from Admin › Settings, stored in PlatformSetting "INTEGRATIONS".
 // Secrets are encrypted with AES-256-GCM; a saved value wins over the .env variable of the same name.
@@ -78,6 +80,29 @@ export async function returnDays(): Promise<number> {
   return Number.isInteger(n) && n >= 1 ? n : RETURN_DAYS_DEFAULT;
 }
 
+/**
+ * A WhatsApp number as wa.me wants it (international digits, no +): Pakistani numbers may be typed
+ * the local way (0307…); other countries need their +code. Null if it doesn't look like one.
+ */
+export function whatsappDigits(input: string): string | null {
+  const pk = normalizeMobile("PK", input);
+  if (pk) return pk.slice(1);
+  const compact = input.replace(/[\s()-]/g, "");
+  const intl = compact.match(/^(?:\+|00)([1-9]\d{7,14})$/);
+  return intl ? intl[1] : null;
+}
+
+export type WhatsAppSupport = { digits: string; display: string; name: string; hours: string | null };
+
+/** WhatsApp support details (Admin › Settings › WhatsApp), or null when the button is off. */
+export async function whatsappSupport(): Promise<WhatsAppSupport | null> {
+  const s = await integrationSettings();
+  if (s.WHATSAPP_BUTTON === "off") return null;
+  const digits = whatsappDigits(s.WHATSAPP_NUMBER ?? "") ?? BUSINESS.whatsapp.slice(1);
+  const display = digits.startsWith("92") ? `+92 ${digits.slice(2, 5)} ${digits.slice(5)}` : `+${digits}`;
+  return { digits, display, name: s.WHATSAPP_AGENT_NAME?.trim() || "Syed Qaiser", hours: s.WHATSAPP_HOURS?.trim() || null };
+}
+
 /** What the admin page may show: non-secret values, and only whether each secret is set. */
 export async function integrationSettingsForAdmin() {
   const saved = await savedSettings();
@@ -102,6 +127,7 @@ export function validateIntegrationValue(key: string, value: string): string | n
   if (key === "RETURN_DAYS" && !(/^\d{1,3}$/.test(value) && Number(value) >= 1 && Number(value) <= 365)) {
     return "Number of days, from 1 to 365, e.g. 7";
   }
+  if (key === "WHATSAPP_NUMBER" && !whatsappDigits(value)) return "A mobile number, e.g. 03078558517 or +971501234567";
   if (key === "MARKETING_DAILY_LIMIT" && !/^\d{1,6}$/.test(value)) return "A whole number, e.g. 80";
   if (/_SITE_VERIFICATION$/.test(key) && !/^[A-Za-z0-9_-]{10,120}$/.test(value)) return "Paste the code from the verification tag";
   if (key === "SMTP_PORT" && !/^\d{2,5}$/.test(value)) return "Port must be a number, e.g. 465 or 587";

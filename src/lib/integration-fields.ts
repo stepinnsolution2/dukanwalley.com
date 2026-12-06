@@ -17,7 +17,7 @@ export type IntegrationField = {
 };
 
 export type IntegrationGroup = {
-  id: "checkout" | "returns" | "marketing" | "jazzcash" | "easypaisa" | "cards" | "email" | "analytics" | "ai";
+  id: "checkout" | "returns" | "whatsapp" | "marketing" | "jazzcash" | "easypaisa" | "cards" | "email" | "analytics" | "ai";
   title: string;
   description: string;
   fields: readonly IntegrationField[];
@@ -68,6 +68,40 @@ export const INTEGRATION_GROUPS: readonly IntegrationGroup[] = [
         defaultValue: String(RETURN_DAYS_DEFAULT),
         placeholder: String(RETURN_DAYS_DEFAULT),
         help: "Shown as “7-day easy returns” in the strip at the top of the shop, and wherever the Return & Refund Policy page (Admin › Pages & blog) writes {{return_days}}. Clear the box and save to go back to 7.",
+      },
+    ],
+    required: [],
+  },
+  {
+    id: "whatsapp",
+    title: "WhatsApp support",
+    description: "The green WhatsApp button on every shop page, and the WhatsApp link after an order.",
+    fields: [
+      {
+        key: "WHATSAPP_BUTTON",
+        label: "WhatsApp button on the site",
+        options: ON_OFF,
+        defaultValue: "on",
+      },
+      {
+        key: "WHATSAPP_NUMBER",
+        label: "WhatsApp number",
+        defaultValue: "03078558517",
+        placeholder: "03078558517",
+        help: "The WhatsApp Business number shoppers message, e.g. 03078558517.",
+      },
+      {
+        key: "WHATSAPP_AGENT_NAME",
+        label: "Support person's name",
+        defaultValue: "Syed Qaiser",
+        placeholder: "Syed Qaiser",
+        help: "Shown as “Chat with …” on the button, and the message starts “Hi …”.",
+      },
+      {
+        key: "WHATSAPP_HOURS",
+        label: "Reply hours (optional)",
+        placeholder: "e.g. 10am – 10pm, every day",
+        help: "Shown under the name. Leave empty to show nothing.",
       },
     ],
     required: [],

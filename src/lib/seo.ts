@@ -9,6 +9,8 @@ export const BUSINESS = {
   legalName: "Dukan Walley",
   phone: "+923261283292",
   phoneDisplay: "+92 326 1283292",
+  /** Customer support on WhatsApp, unless another number is saved in Admin › Settings › WhatsApp. */
+  whatsapp: "+923078558517",
   email: "dukanwalley1@gmail.com",
   streetAddress: "55-LG Ashiyana Center",
   locality: "Gulberg",

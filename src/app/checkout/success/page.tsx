@@ -4,6 +4,8 @@ import { formatMoney } from "@/lib/markets";
 import { COD_CONFIRM_TTL_HOURS } from "@/lib/orders";
 import { OrderStatus } from "@/generated/prisma/enums";
 import { PAGE_FORM } from "@/lib/page-layout";
+import { whatsappSupport } from "@/lib/integration-settings";
+import { WHATSAPP_ICON, whatsappLink } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +44,7 @@ export default async function SuccessPage({
     : null;
   const msg = order ? messages[order.status] : undefined;
   const waiting = order?.status === OrderStatus.PENDING_PAYMENT;
+  const whatsapp = await whatsappSupport();
 
   return (
     <main className={`${PAGE_FORM} text-center`}>
@@ -55,6 +58,22 @@ export default async function SuccessPage({
         </p>
       ) : null}
       <p className="mt-2 text-sm text-zinc-600">{msg?.body ?? "Thanks for your order."}</p>
+      {whatsapp ? (
+        <p className="mt-6 text-sm text-zinc-700">
+          Questions about your order?{" "}
+          <a
+            href={whatsappLink(whatsapp.digits, order ? `Hi ${whatsapp.name}, I have a question about my order ${order.orderNumber}.` : `Hi ${whatsapp.name}, I have a question about my order.`)}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex items-center gap-1 font-semibold text-[#128C4A] hover:underline"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
+              <path d={WHATSAPP_ICON} />
+            </svg>
+            WhatsApp {whatsapp.name}
+          </a>
+        </p>
+      ) : null}
       <Link
         href={order?.status === OrderStatus.CANCELLED ? "/cart" : "/"}
         className="mt-8 inline-block text-teal-700 hover:underline"

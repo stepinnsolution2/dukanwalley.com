@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import { EmailCapture } from "@/components/email-capture";
+import { WhatsAppButton } from "@/components/whatsapp-button";
 import { Providers } from "@/components/providers";
-import { integrationSettings } from "@/lib/integration-settings";
+import { integrationSettings, whatsappSupport } from "@/lib/integration-settings";
 import { popupOffer } from "@/lib/marketing";
 import { SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/seo";
 import "./globals.css";
@@ -52,6 +53,7 @@ export default async function RootLayout({
   // Google Analytics 4, when a measurement ID is saved in Admin › Settings (validated as G-XXXX).
   const settings = await integrationSettings();
   const ga = settings.GA_MEASUREMENT_ID;
+  const whatsapp = await whatsappSupport();
   return (
     <html
       lang="en"
@@ -61,6 +63,7 @@ export default async function RootLayout({
         <Providers>
           {children}
           <EmailCapture enabled={settings.EMAIL_POPUP !== "off"} offer={await popupOffer()} />
+          {whatsapp ? <WhatsAppButton digits={whatsapp.digits} name={whatsapp.name} hours={whatsapp.hours} /> : null}
         </Providers>
         {ga ? (
           <>
