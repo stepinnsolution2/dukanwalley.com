@@ -2,6 +2,7 @@
 // and shalwar are cut to the entered sizes (with a tailor's ease), not a scaled stock mannequin.
 // Units are metres; y is up, the figure faces +z, x is the wearer's left.
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { DesignChoice, Wearer } from "@/lib/darzi/catalog";
 import type { MeasurementKey } from "@/lib/darzi/measurements";
 
@@ -408,4 +409,114 @@ export function faceGeometry(f: Frame) {
 
 export function lerpColor(hex: string, toward: string, t: number) {
   return new THREE.Color(hex).lerp(new THREE.Color(toward), t);
+}
+
+/**
+ * A smooth tube through `points` whose radius tapers through `radii` (one per point), with a round
+ * tip at the end. Used for fingers so they have no seams at the joints.
+ */
+function taperedTube(points: THREE.Vector3[], radii: number[], segments = 20, sides = 12) {
+  const curve = new THREE.CatmullRomCurve3(points, false, "centripetal");
+  const frames = curve.computeFrenetFrames(segments, false);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const index: number[] = [];
+  const radiusAt = (t: number) => {
+    const x = t * (radii.length - 1);
+    const i = Math.min(Math.floor(x), radii.length - 2);
+    return radii[i] + (radii[i + 1] - radii[i]) * (x - i);
+  };
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const c = curve.getPointAt(t);
+    const r = radiusAt(t);
+    for (let j = 0; j <= sides; j++) {
+      const a = (j / sides) * Math.PI * 2;
+      const v = c
+        .clone()
+        .addScaledVector(frames.normals[i], Math.cos(a) * r)
+        .addScaledVector(frames.binormals[i], Math.sin(a) * r);
+      positions.push(v.x, v.y, v.z);
+      uvs.push(j / sides, t);
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    for (let j = 0; j < sides; j++) {
+      const a = i * (sides + 1) + j;
+      const b = a + sides + 1;
+      index.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * A relaxed hand hanging at the side: palm towards the thigh and a little backwards, thumb resting
+ * beside the index finger, fingers gently curled. Built with the wrist at the origin and the
+ * fingers pointing down (−Y); the caller turns it to follow the arm. +X is outward for side 1 and
+ * the figure faces +Z. Sizes are an adult hand's, in metres × `s`.
+ */
+export function handGeometry(s: number, side: 1 | -1) {
+  const medial = -side; // towards the body: where the palm faces and the fingers curl
+  const parts: THREE.BufferGeometry[] = [];
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+  const blob = (c: THREE.Vector3, rx: number, ry: number, rz: number) => {
+    const g = new THREE.SphereGeometry(1, 24, 16);
+    g.scale(rx, ry, rz);
+    g.translate(c.x, c.y, c.z);
+    parts.push(g);
+  };
+  /** A finger or thumb: each joint bends `curl` radians towards the palm, starting along `dir`. */
+  const digit = (base: THREE.Vector3, dir: THREE.Vector3, lengths: number[], radii: number[], curl: number[]) => {
+    const d = dir.clone().normalize();
+    const axis = new THREE.Vector3().crossVectors(d, V(medial, 0, 0)).normalize();
+    // Start inside the palm so the finger grows out of it.
+    const points = [base.clone().addScaledVector(d, -0.018), base.clone()];
+    const r = [radii[0] * 1.15, radii[0]];
+    let p = base.clone();
+    lengths.forEach((len, i) => {
+      d.applyAxisAngle(axis, curl[i]).normalize();
+      p = p.clone().addScaledVector(d, len);
+      points.push(p);
+      r.push(radii[i + 1]);
+    });
+    parts.push(taperedTube(points, r));
+    const tip = r[r.length - 1] * 0.97;
+    blob(p, tip, tip, tip); // rounded fingertip
+  };
+
+  // Wrist (wider front-to-back than side-to-side), running up into the sleeve.
+  parts.push(taperedTube([V(0, 0.035, 0), V(0, 0, 0), V(0, -0.03, 0)], [0.024, 0.022, 0.024]).scale(0.78, 1, 1.12));
+  // Palm and back of the hand, and the fleshy base of the thumb.
+  blob(V(0, -0.056, 0.001), 0.019, 0.05, 0.042);
+  blob(V(medial * 0.006, -0.06, 0.024), 0.015, 0.03, 0.017);
+
+  // Fingers, index (front, by the thumb) to little finger (back).
+  const fingers = [
+    { z: 0.028, y: -0.094, splay: 0.03, len: [0.043, 0.026, 0.019], r: 0.0098, curl: [0.16, 0.28, 0.2] },
+    { z: 0.009, y: -0.098, splay: 0.0, len: [0.047, 0.029, 0.021], r: 0.0102, curl: [0.19, 0.3, 0.22] },
+    { z: -0.01, y: -0.096, splay: -0.03, len: [0.044, 0.027, 0.02], r: 0.0097, curl: [0.22, 0.33, 0.24] },
+    { z: -0.027, y: -0.09, splay: -0.08, len: [0.035, 0.022, 0.018], r: 0.0087, curl: [0.27, 0.36, 0.26] },
+  ];
+  for (const fg of fingers) {
+    digit(V(medial * 0.002, fg.y, fg.z), V(0, -1, Math.sin(fg.splay)), fg.len, [fg.r, fg.r * 0.92, fg.r * 0.86, fg.r * 0.8], fg.curl);
+  }
+  // Thumb: from the base of the palm, down and slightly forward, lying along the index finger.
+  digit(V(medial * 0.01, -0.052, 0.033), V(medial * 0.3, -0.85, 0.32), [0.028, 0.028, 0.022], [0.0122, 0.011, 0.01, 0.0092], [0.08, 0.16, 0.14]);
+
+  const merged = mergeGeometries(
+    parts.map((g) => (g.attributes.normal ? g : (g.computeVertexNormals(), g))),
+    false,
+  )!;
+  parts.forEach((g) => g.dispose());
+  // Turn the palm a little backwards, as a relaxed arm does, so the back of the hand shows from the front.
+  merged.rotateY(-side * 0.5);
+  merged.scale(s, s, s);
+  return merged;
 }

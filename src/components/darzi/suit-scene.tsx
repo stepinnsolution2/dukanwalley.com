@@ -14,6 +14,7 @@ import {
   collarGeometry,
   cuffGeometry,
   faceGeometry,
+  handGeometry,
   headFrame,
   qameezBodyGeometry,
   qameezPatch,
@@ -267,11 +268,14 @@ function Arm({ m, q, f, side, choice, fabric, trim, skin, buttonMat }: { m: Body
           return new THREE.TubeGeometry(curve, 8, (m.wrist + 3) / 100 / (2 * Math.PI), 16, false);
         })()
       : null;
-    return { forearm, hand: wristAt.clone().addScaledVector(dir, 0.05 * f.s), dir };
+    // The hand's wrist starts a little inside the cuff so no gap shows.
+    return { forearm, hand: wristAt.clone().addScaledVector(dir, -0.012 * f.s), dir };
   }, [m, q, f, side, full, sleeve]);
+  const hand = useMemo(() => handGeometry(f.s, side), [f.s, side]);
   const cuffButtons = Number(choice.options.cuffButtons ?? 1);
-  useDispose(sleeve.geometry, cuff, arm.forearm, ...trims);
-  const handRot = useMemo(() => new THREE.Euler(0, 0, side * 0.2), [side]);
+  useDispose(sleeve.geometry, cuff, arm.forearm, hand, ...trims);
+  // The hand is modelled hanging straight down; turn it to follow the arm.
+  const handTurn = useMemo(() => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), arm.dir), [arm.dir]);
   return (
     <group>
       <mesh geometry={sleeve.geometry} material={fabric} />
@@ -295,9 +299,7 @@ function Arm({ m, q, f, side, choice, fabric, trim, skin, buttonMat }: { m: Body
           ))
         : null}
       {arm.forearm ? <mesh geometry={arm.forearm} material={skin} /> : null}
-      <mesh position={arm.hand} rotation={handRot} scale={[0.8, 1, 0.42]} material={skin}>
-        <capsuleGeometry args={[0.034 * f.s, 0.07 * f.s, 8, 16]} />
-      </mesh>
+      <mesh geometry={hand} position={arm.hand} quaternion={handTurn} material={skin} />
     </group>
   );
 }
