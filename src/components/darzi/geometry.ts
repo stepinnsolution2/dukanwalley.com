@@ -237,13 +237,13 @@ export function collarGeometry(q: Qameez, f: Frame, kind: string) {
 /** Straight-line arm: shoulder joint, direction (hanging slightly away from the body) and length. */
 export function armLine(m: Body, q: Qameez, f: Frame, side: 1 | -1) {
   const angle = 0.17;
-  // The sleeve is a wide tube: its centre line starts one radius below the shoulder and a little
-  // inside the body, so the top of the sleeve lines up with the shoulder and its open end is
-  // hidden. `inset` is how far down it runs before the shoulder tip, where sleeve length starts.
+  // The sleeve starts with a rounded cap (like the top of the arm) at the qameez's shoulder line,
+  // so it meets the shoulder with no step. `inset` is the height of that cap; the shoulder tip,
+  // where sleeve length is measured from, is at its bottom. Starting lower made arms look too long.
   const rTop = sleeveTopRadius(m);
   const dir = new THREE.Vector3(side * Math.sin(angle), -Math.cos(angle), 0).normalize();
-  const start = new THREE.Vector3(side * (q.shoulderA - rTop * 0.75), f.shoulderY - rTop * 0.85, 0);
-  const inset = rTop * 0.5;
+  const start = new THREE.Vector3(side * (q.shoulderA - rTop * 0.75), f.shoulderY + 0.01 * f.s, 0);
+  const inset = rTop * 0.6;
   return { start, dir, inset };
 }
 
@@ -262,8 +262,11 @@ export function sleeveGeometry(m: Body, q: Qameez, f: Frame, side: 1 | -1, full:
   const rEnd = full ? (m.cuff + (plainCuff ? 3 : 0.5)) / 100 / (2 * Math.PI) : rElbow * 1.05;
   const radius = (t: number) => {
     const d = t * length - inset; // distance down the arm from the shoulder tip
-    // The hidden start tapers in so it stays inside the body.
-    if (d < 0) return lerp(rTop * 0.72, rTop, smooth(1 + d / inset));
+    // Rounded cap over the top of the arm: closed at the top, full width at the shoulder tip.
+    if (d < 0) {
+      const u = 1 + d / inset;
+      return rTop * Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)));
+    }
     const L = (d / sleeve) * (full ? 1 : 0.48);
     if (L < 0.25) return lerp(rTop, rBicep, smooth(L / 0.25));
     if (L < 0.55) return lerp(rBicep, rElbow, smooth((L - 0.25) / 0.3));
