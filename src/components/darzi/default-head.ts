@@ -64,3 +64,63 @@ export function loadDefaultHead(): Promise<HeadCutout> {
   });
   return loading;
 }
+
+/**
+ * The head cut-out with a neck drawn under the jaw, `extPx` pixels taller, so the photo flows into
+ * a neck in the same light and colour instead of ending in a cut-off chin. The jaw overlaps the
+ * top of the neck; the neck is shaded round at the sides and darker in the jaw's shadow.
+ * `src` is the front (photo) or the back (hair outline) canvas of the cut-out.
+ */
+export function withNeck(src: HTMLCanvasElement, cut: HeadCutout, extPx: number, skin: string) {
+  const cw = src.width;
+  const ch = src.height;
+  const out = document.createElement("canvas");
+  out.width = cw;
+  out.height = ch + Math.max(0, Math.round(extPx));
+  const ctx = out.getContext("2d")!;
+
+  const faceTop = cut.face.top * ch;
+  const fh = Math.max(1, (cut.face.bottom - cut.face.top) * ch);
+  const cx = cut.face.cx * cw;
+  const top = faceTop + fh * 0.62; // starts behind the jaw, below the ears
+  const bottom = out.height;
+  // Half-widths: a man's neck is nearly as wide as the jaw (about half the face's height across).
+  const wTop = fh * 0.255;
+  const wBot = fh * 0.29;
+
+  const neck = document.createElement("canvas");
+  neck.width = out.width;
+  neck.height = out.height;
+  const n = neck.getContext("2d")!;
+  n.beginPath();
+  n.moveTo(cx - wTop, top);
+  n.quadraticCurveTo(cx - wTop * 0.97, (top + bottom) / 2, cx - wBot, bottom);
+  n.lineTo(cx + wBot, bottom);
+  n.quadraticCurveTo(cx + wTop * 0.97, (top + bottom) / 2, cx + wTop, top);
+  n.closePath();
+  const base = shadeHex(skin, -0.05);
+  const round = n.createLinearGradient(cx - wBot, 0, cx + wBot, 0);
+  round.addColorStop(0, shadeHex(base, -0.3));
+  round.addColorStop(0.2, shadeHex(base, -0.08));
+  round.addColorStop(0.5, base);
+  round.addColorStop(0.8, shadeHex(base, -0.08));
+  round.addColorStop(1, shadeHex(base, -0.3));
+  n.fillStyle = round;
+  n.fill();
+  // The jaw's shadow on the upper neck.
+  n.globalCompositeOperation = "source-atop";
+  const jawShadowTo = cut.face.bottom * ch + fh * 0.16;
+  const shade = n.createLinearGradient(0, top, 0, jawShadowTo);
+  shade.addColorStop(0, "rgba(40,20,10,0.42)");
+  shade.addColorStop(0.55, "rgba(40,20,10,0.28)");
+  shade.addColorStop(1, "rgba(40,20,10,0)");
+  n.fillStyle = shade;
+  n.fillRect(0, top, out.width, jawShadowTo - top);
+
+  // Soft edges, then the head on top.
+  ctx.filter = `blur(${Math.max(0.6, fh * 0.006).toFixed(1)}px)`;
+  ctx.drawImage(neck, 0, 0);
+  ctx.filter = "none";
+  ctx.drawImage(src, 0, 0);
+  return out;
+}

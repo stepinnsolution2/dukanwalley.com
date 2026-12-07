@@ -28,7 +28,7 @@ import {
   type Qameez,
 } from "./geometry";
 import { DEFAULT_CROP, faceTexture, fabricTextures, type PhotoCrop } from "./textures";
-import { loadDefaultHead } from "./default-head";
+import { loadDefaultHead, withNeck } from "./default-head";
 import type { HeadCutout } from "./head-cutout";
 
 export type SuitLook = {
@@ -348,6 +348,23 @@ function Collar({ q, f, choice, trim }: { q: Qameez; f: Frame; choice: DesignCho
  */
 function PhotoHead({ f, look, cut }: { f: Frame; look: SuitLook; cut: HeadCutout }) {
   const head = headFrame(f);
+  // Hairline to chin is about 0.78 of the whole head's height; the chin sits at the bottom of the head.
+  const faceH = head.ry * 2 * 0.78 * look.crop.zoom;
+  const h = faceH / Math.max(0.05, cut.face.bottom - cut.face.top);
+  const w = h * cut.aspect;
+  // Chin a little below the plain head's, so the visible neck is a natural length.
+  const chinY = head.center.y - head.ry * 0.97 - 0.014 * f.s;
+  const y = chinY - (0.5 - cut.face.bottom) * h - look.crop.y * head.ry * 2;
+  const x = -(cut.face.cx - 0.5) * w + look.crop.x * head.rx * 2;
+  // A neck is drawn into the picture below the chin, down to the top of the collar (the picture
+  // sits in front of the collar, so it must stop there), so the face flows into the neck.
+  const round = (look.choice.options.collar ?? "shirt") === "round";
+  const collarTop = round ? f.neckBase + 0.006 * f.s : f.neckBase + 0.03 * f.s;
+  const ch = cut.front.height;
+  const extPx = Math.max(0, Math.round(((y - h / 2 - collarTop) / h) * ch));
+  const h2 = (h * (ch + extPx)) / ch;
+  const y2 = y + h / 2 - h2 / 2;
+
   const skin = useMemo(() => new THREE.MeshStandardMaterial({ color: look.skin, roughness: 0.6 }), [look.skin]);
   const [frontTex, backTex] = useMemo(() => {
     const make = (c: HTMLCanvasElement, mirror: boolean) => {
@@ -360,8 +377,8 @@ function PhotoHead({ f, look, cut }: { f: Frame; look: SuitLook; cut: HeadCutout
       }
       return t;
     };
-    return [make(cut.front, false), make(cut.back, true)];
-  }, [cut]);
+    return [make(withNeck(cut.front, cut, extPx, cut.skin), false), make(withNeck(cut.back, cut, extPx, cut.skin), true)];
+  }, [cut, extPx]);
   const mats = useMemo(
     () =>
       [frontTex, backTex].map(
@@ -371,14 +388,6 @@ function PhotoHead({ f, look, cut }: { f: Frame; look: SuitLook; cut: HeadCutout
   );
   const plane = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
   useDispose(skin, frontTex, backTex, ...mats, plane);
-
-  // Hairline to chin is about 0.78 of the whole head's height; the chin sits at the bottom of the head.
-  const faceH = head.ry * 2 * 0.78 * look.crop.zoom;
-  const h = faceH / Math.max(0.05, cut.face.bottom - cut.face.top);
-  const w = h * cut.aspect;
-  const chinY = head.center.y - head.ry * 0.97;
-  const y = chinY - (0.5 - cut.face.bottom) * h - look.crop.y * head.ry * 2;
-  const x = -(cut.face.cx - 0.5) * w + look.crop.x * head.rx * 2;
 
   const turn = useRef<THREE.Group>(null);
   const front = useRef<THREE.Mesh>(null);
@@ -397,17 +406,18 @@ function PhotoHead({ f, look, cut }: { f: Frame; look: SuitLook; cut: HeadCutout
   });
 
   const neckR = f.neckR;
-  // The neck runs up behind the face, so its flat top never shows under the chin.
-  const neckTop = chinY + head.ry * 0.45;
+  // A short 3D neck fills the collar opening, kept below the collar's top edge; above the collar
+  // only the drawn neck shows.
+  const neckTop = collarTop - 0.004 * f.s;
   return (
     <group>
       <mesh position={[0, (f.neckBase + neckTop) / 2, 0]} material={skin}>
-        <cylinderGeometry args={[neckR * 0.95, neckR, neckTop - f.neckBase, 24]} />
+        <cylinderGeometry args={[neckR * 0.9, neckR * 0.95, neckTop - f.neckBase, 24]} />
       </mesh>
       <group ref={turn} position={[head.center.x, 0, head.center.z]}>
         {/* In front of the neck, roughly where the face would be. */}
-        <mesh ref={front} geometry={plane} material={mats[0]} position={[x, y, head.rz * 0.8]} scale={[w, h, 1]} />
-        <mesh ref={back} geometry={plane} material={mats[1]} position={[-x, y, head.rz * 0.8]} scale={[w, h, 1]} visible={false} />
+        <mesh ref={front} geometry={plane} material={mats[0]} position={[x, y2, head.rz * 0.8]} scale={[w, h2, 1]} />
+        <mesh ref={back} geometry={plane} material={mats[1]} position={[-x, y2, head.rz * 0.8]} scale={[w, h2, 1]} visible={false} />
       </group>
     </group>
   );
