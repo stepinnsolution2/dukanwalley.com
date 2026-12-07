@@ -9,6 +9,7 @@ import { SuitPreview } from "@/components/darzi/suit-preview";
 import type { HeadCutout } from "@/components/darzi/head-cutout";
 import type { PreviewApi, SuitLook } from "@/components/darzi/suit-scene";
 import { DEFAULT_CROP, SKIN_TONES, skinFromPhoto, type PhotoCrop } from "@/components/darzi/textures";
+import { DEFAULT_HEAD } from "@/components/darzi/default-head";
 import {
   OPTION_GROUPS,
   defaultChoice,
@@ -135,7 +136,8 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
   const [keepPhotoFrom, setKeepPhotoFrom] = useState<string | null>(start?.photoUrl ? start.id : null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [crop, setCrop] = useState<PhotoCrop>(DEFAULT_CROP);
-  const [skin, setSkin] = useState(SKIN_TONES[1].hex);
+  // Starts as the default head's skin, so the neck and hands match its face.
+  const [skin, setSkin] = useState<string>(DEFAULT_HEAD.skin);
   /** The customer's head cut out of the photo (face and hair), worn by the 3D figure. */
   const [headCut, setHeadCut] = useState<HeadCutout | null>(null);
   const [cutStatus, setCutStatus] = useState<"idle" | "working" | "done" | "noface" | "failed">("idle");
@@ -349,6 +351,7 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
     cutFor.current = null;
     setHeadCut(null);
     setCutStatus("idle");
+    setSkin(DEFAULT_HEAD.skin); // back on the default face
   }
 
   async function submit(mode: "cart" | "save", stitcherConfirmed = false) {
@@ -768,23 +771,26 @@ export function DarziDesigner({ catalog, profiles, signedIn, start, initialWeare
                 </div>
               </div>
             ) : null}
-            <div>
-              <p className="text-sm font-semibold">Skin tone</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {SKIN_TONES.map((t) => (
-                  <button
-                    key={t.hex}
-                    type="button"
-                    onClick={() => setSkin(t.hex)}
-                    aria-pressed={skin === t.hex}
-                    className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs ${skin === t.hex ? "border-teal-600 bg-teal-50" : "border-zinc-300"}`}
-                  >
-                    <span className="h-4 w-4 rounded-full" style={{ backgroundColor: t.hex }} />
-                    {t.name}
-                  </button>
-                ))}
+            {/* The default face has its own skin; tones only make sense with the customer's photo. */}
+            {photo ? (
+              <div>
+                <p className="text-sm font-semibold">Skin tone</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {SKIN_TONES.map((t) => (
+                    <button
+                      key={t.hex}
+                      type="button"
+                      onClick={() => setSkin(t.hex)}
+                      aria-pressed={skin === t.hex}
+                      className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs ${skin === t.hex ? "border-teal-600 bg-teal-50" : "border-zinc-300"}`}
+                    >
+                      <span className="h-4 w-4 rounded-full" style={{ backgroundColor: t.hex }} />
+                      {t.name}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
         );
       case "Stitcher":

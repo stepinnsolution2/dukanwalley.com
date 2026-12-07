@@ -3,6 +3,8 @@
 // segmenter (served from /mediapipe, loaded only when a photo is chosen). The photo never leaves
 // the device for this.
 
+import { hairSilhouette } from "./default-head";
+
 /** Classes of the selfie multiclass model used here (0 background, 2 body skin, 4 clothes are dropped). */
 const HAIR = 1, FACE = 3, OTHER = 5;
 
@@ -180,20 +182,8 @@ export async function cutOutHead(img: HTMLImageElement): Promise<HeadCutout | nu
   }
   fctx.putImageData(out, 0, 0);
 
-  // Back: the outline in the hair colour, a little lighter at the crown, darker at the nape.
-  const back = document.createElement("canvas");
-  back.width = cw;
-  back.height = ch;
-  const bctx = back.getContext("2d")!;
-  const g = bctx.createLinearGradient(0, 0, 0, ch);
-  g.addColorStop(0, shadeHex(hair, 0.12));
-  g.addColorStop(0.6, hair);
-  g.addColorStop(1, shadeHex(hair, -0.18));
-  bctx.fillStyle = g;
-  bctx.fillRect(0, 0, cw, ch);
-  bctx.globalCompositeOperation = "destination-in";
-  bctx.drawImage(front, 0, 0);
-  bctx.globalCompositeOperation = "source-over";
+  // Back: the outline in the hair colour.
+  const back = hairSilhouette(front, hair);
 
   return {
     front,
@@ -205,8 +195,3 @@ export async function cutOutHead(img: HTMLImageElement): Promise<HeadCutout | nu
   };
 }
 
-function shadeHex(h: string, amount: number) {
-  const n = parseInt(h.slice(1), 16);
-  const f = (v: number) => (amount >= 0 ? v + (255 - v) * amount : v * (1 + amount));
-  return hex(f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255));
-}
