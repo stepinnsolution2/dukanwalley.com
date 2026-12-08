@@ -2,7 +2,7 @@
 
 // The Online Darzi 3D preview: a figure built from the customer's measurements wearing their
 // shalwar kameez, with orbit/zoom, preset views and close-ups, and a snapshot for the order.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -27,8 +27,8 @@ import {
   type Frame,
   type Qameez,
 } from "./geometry";
-import { DEFAULT_CROP, faceTexture, fabricTextures, type PhotoCrop } from "./textures";
-import { loadDefaultHead, withNeck } from "./default-head";
+import { faceTexture, fabricTextures, type PhotoCrop } from "./textures";
+import { withNeck } from "./default-head";
 import type { HeadCutout } from "./head-cutout";
 
 export type SuitLook = {
@@ -424,27 +424,9 @@ function PhotoHead({ f, look, cut }: { f: Frame; look: SuitLook; cut: HeadCutout
 }
 
 function Head({ f, look }: { f: Frame; look: SuitLook }) {
-  // A photo with no face found goes on the plain 3D head; with no photo, the default photo head.
-  const fallback = useDefaultHead(!look.head && !look.photo);
+  // The customer's cut-out photo head; otherwise the 3D dummy head.
   if (look.head) return <PhotoHead f={f} look={look} cut={look.head} />;
-  if (!look.photo && fallback) return <PhotoHead f={f} look={{ ...look, crop: DEFAULT_CROP }} cut={fallback} />;
   return <DefaultHead f={f} look={look} />;
-}
-
-/** The default photo head, once its image has loaded (the plain 3D head shows until then). */
-function useDefaultHead(wanted: boolean) {
-  const [head, setHead] = useState<HeadCutout | null>(null);
-  useEffect(() => {
-    if (!wanted || head) return;
-    let live = true;
-    loadDefaultHead()
-      .then((h) => live && setHead(h))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [wanted, head]);
-  return head;
 }
 
 function DefaultHead({ f, look }: { f: Frame; look: SuitLook }) {
