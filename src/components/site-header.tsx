@@ -3,13 +3,15 @@ import Link from "next/link";
 import { auth } from "@/auth";
 import { CartBackdrop, CartButton, CartPanel } from "@/components/cart-drawer";
 import { SignOutButton } from "@/components/sign-out-button";
-import { getCurrentMarket } from "@/lib/market-session";
-import { MARKET_CODES, MARKETS, type MarketCode } from "@/lib/markets";
+import { getCurrentMarket, getOpenMarkets } from "@/lib/market-session";
+import { MARKETS, type MarketCode } from "@/lib/markets";
 import { CONTAINER } from "@/lib/page-layout";
 import { isStaff } from "@/lib/permissions";
 import { TrustBar } from "@/components/trust-bar";
 
-function MarketSwitch({ market }: { market: MarketCode }) {
+/** Country switch; only markets with products on sale, and hidden while there is just one. */
+function MarketSwitch({ market, markets }: { market: MarketCode; markets: MarketCode[] }) {
+  if (markets.length < 2) return null;
   return (
     <form
       action="/api/market"
@@ -17,7 +19,7 @@ function MarketSwitch({ market }: { market: MarketCode }) {
       className="flex shrink-0 overflow-hidden rounded-full border border-zinc-300 text-xs"
       aria-label="Shopping country"
     >
-      {MARKET_CODES.map((code) => (
+      {markets.map((code) => (
         <button
           key={code}
           type="submit"
@@ -36,7 +38,7 @@ function MarketSwitch({ market }: { market: MarketCode }) {
 
 export async function SiteHeader() {
   const session = await auth();
-  const market = await getCurrentMarket();
+  const [market, markets] = await Promise.all([getCurrentMarket(), getOpenMarkets()]);
   const role = session?.user?.role;
 
   // One list of links, shown inline on wider screens and in the Menu on phones.
@@ -80,7 +82,7 @@ export async function SiteHeader() {
 
           {/* Laptops and tablets: everything inline. */}
           <nav className="hidden flex-wrap items-center gap-4 text-sm font-medium text-zinc-700 md:flex">
-            <MarketSwitch market={market} />
+            <MarketSwitch market={market} markets={markets} />
             {links.map((l) => (
               <Link key={l.href} href={l.href} className={l.strong ? "text-teal-700 hover:underline" : "hover:text-teal-700"}>
                 {l.label}
@@ -94,7 +96,7 @@ export async function SiteHeader() {
 
           {/* Phones: country, cart and a Menu with the rest. */}
           <div className="flex items-center gap-2 text-sm font-medium text-zinc-700 md:hidden">
-            <MarketSwitch market={market} />
+            <MarketSwitch market={market} markets={markets} />
             <CartButton />
             <details className="group relative">
               <summary className="flex list-none items-center gap-1 rounded-full border border-zinc-300 px-3 py-1.5 [&::-webkit-details-marker]:hidden">
