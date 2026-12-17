@@ -22,6 +22,7 @@ import { ProductViewTracker } from "./product-detail-client";
 import { ProductGallery } from "./product-gallery";
 import { ProductSelectionProvider } from "./product-selection";
 import { PAGE_WIDE } from "@/lib/page-layout";
+import { stripStrayHtml } from "@/lib/stray-html";
 import { darziFabricForProduct, isDarziProduct } from "@/lib/darzi/server";
 
 export const dynamic = "force-dynamic";
@@ -29,8 +30,8 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ slug: string }> };
 
 // One query per request, shared by generateMetadata and the page.
-const getProduct = cache((slug: string) =>
-  prisma.product.findFirst({
+const getProduct = cache(async (slug: string) => {
+  const product = await prisma.product.findFirst({
     where: {
       slug,
       approvalStatus: "APPROVED",
@@ -45,8 +46,10 @@ const getProduct = cache((slug: string) =>
       // ids are created in the order the uploader listed the values, so this keeps that order.
       variants: { orderBy: { id: "asc" } },
     },
-  }),
-);
+  });
+  // Imported descriptions may still hold HTML (shown as literal tags otherwise).
+  return product ? { ...product, description: stripStrayHtml(product.description) } : null;
+});
 
 /** Lowest and highest selling price across variants (or the base price). */
 function priceRange(product: NonNullable<Awaited<ReturnType<typeof getProduct>>>) {

@@ -84,7 +84,10 @@ const decode = (s: string) =>
 
 /** Their description HTML as tidy Markdown: list items as bullets, paragraphs as lines; no mention of Shophive. */
 function toMarkdown(html: string) {
-  const s = html
+  // Their HTML is sometimes escaped, even twice (&amp;lt;p&amp;gt;): unescape tags before stripping them.
+  let raw = html;
+  for (let i = 0; i < 3 && /&(amp;)*(lt|gt);/i.test(raw); i++) raw = raw.replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">");
+  const s = raw
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
     .replace(/<\s*li[^>]*>/gi, "\n- ")
     .replace(/<\s*(br|\/p|\/div|\/h\d|\/tr)[^>]*>/gi, "\n")
