@@ -466,6 +466,8 @@ model Order {
   confirmTokenExpiresAt DateTime?
   /// Twilio SID of the WhatsApp confirmation message, to fall back to SMS if it fails.
   confirmMessageSid     String?   @unique
+  /// Channels the confirmation link really went out on, e.g. "whatsapp,email". Empty: none worked; null: not tried yet.
+  confirmSentVia        String?
   confirmedAt           DateTime?
   /// "customer" or "staff:<userId>"
   confirmedVia          String?

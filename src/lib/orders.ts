@@ -163,11 +163,13 @@ async function confirmationMessage(orderId: string, appUrl: string) {
  * Asks the buyer to confirm a cash-on-delivery order: WhatsApp first, SMS if WhatsApp
  * isn't configured or is rejected, plus email. If WhatsApp later reports the message as
  * undelivered, the Twilio status webhook calls sendCodConfirmationSmsFallback.
+ * Saves the channels that really worked, so the order page only mentions those.
  */
 export async function requestCodConfirmation(orderId: string, appUrl: string) {
   try {
     const { order, link, total, text } = await confirmationMessage(orderId, appUrl);
     const results: string[] = [];
+    const sent: string[] = [];
     if (order.customerPhone) {
       const contentSid = process.env.TWILIO_WHATSAPP_COD_CONTENT_SID;
       const wa = await sendWhatsApp(order.customerPhone, {
@@ -178,18 +180,27 @@ export async function requestCodConfirmation(orderId: string, appUrl: string) {
       });
       if (wa.ok) {
         results.push("whatsapp");
+        if (!wa.stub) sent.push("whatsapp");
         if (wa.sid) {
           await prisma.order.update({ where: { id: orderId }, data: { confirmMessageSid: wa.sid } });
         }
       } else {
         results.push(`whatsapp failed (${wa.error})`);
         const sms = await sendSms(order.customerPhone, text);
-        results.push(sms.ok ? "sms" : `sms failed (${sms.error})`);
+        results.push(!sms.ok ? `sms failed (${sms.error})` : sms.stub ? "sms skipped (not set up)" : "sms");
+        if (sms.ok && !sms.stub) sent.push("sms");
       }
     }
-    await sendBuyerOrderEmail(orderId, { kind: "confirm", link, hours: COD_CONFIRM_TTL_HOURS });
-    results.push("email");
-    console.info(`[cod] ${order.orderNumber} confirmation sent via ${results.join(", ")}`);
+    try {
+      const emailed = await sendBuyerOrderEmail(orderId, { kind: "confirm", link, hours: COD_CONFIRM_TTL_HOURS });
+      results.push(emailed ? "email" : "email skipped (not set up)");
+      if (emailed) sent.push("email");
+    } catch (e) {
+      results.push("email failed");
+      console.error(`[cod] ${order.orderNumber} confirmation email failed`, e);
+    }
+    await prisma.order.update({ where: { id: orderId }, data: { confirmSentVia: sent.join(",") } });
+    console.info(`[cod] ${order.orderNumber} confirmation: ${results.join(", ")}`);
   } catch (e) {
     console.error("[cod] confirmation request failed", orderId, e);
   }
@@ -207,6 +218,9 @@ export async function sendCodConfirmationSmsFallback(messageSid: string, appUrl:
   if (claimed.count === 0) return false;
   const { text } = await confirmationMessage(order.id, appUrl);
   const sms = await sendSms(order.customerPhone, text);
+  const others = (order.confirmSentVia ?? "").split(",").filter((c) => c && c !== "whatsapp");
+  if (sms.ok && !sms.stub) others.unshift("sms");
+  await prisma.order.update({ where: { id: order.id }, data: { confirmSentVia: others.join(",") } });
   console.info(`[cod] ${order.orderNumber} WhatsApp undelivered; SMS fallback ${sms.ok ? "sent" : "failed"}`);
   return sms.ok;
 }

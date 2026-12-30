@@ -412,10 +412,10 @@ export async function buildCartReminderEmail(cartId: string, email: string, step
 
 export type OutgoingEmail = { to: string; subject: string; content: EmailContent; listUnsubscribe?: string };
 
-/** One designed email to the buyer about their order. Throws on send failure. */
+/** One designed email to the buyer about their order. Throws on send failure; false if nothing was sent. */
 export async function sendBuyerOrderEmail(orderId: string, e: BuyerOrderEmail) {
   const email = await buildBuyerOrderEmail(orderId, e);
-  if (email) await sendEmail(email);
+  return email ? sendEmail(email) : false;
 }
 
 /** Cart reminder email (step 0–3). Throws on send failure. Returns false if the cart is empty. */

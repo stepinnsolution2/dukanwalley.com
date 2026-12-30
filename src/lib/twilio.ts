@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from "crypto";
 
 // Twilio SMS + WhatsApp. Without TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN, messages are only
-// logged (safe for local dev) and reported as sent.
+// logged (safe for local dev) and reported as ok with `stub: true`.
 
-export type SendResult = { ok: true; sid: string | null } | { ok: false; error: string };
+export type SendResult = { ok: true; sid: string | null; stub?: true } | { ok: false; error: string };
 
 function creds() {
   const sid = process.env.TWILIO_ACCOUNT_SID;
@@ -15,7 +15,7 @@ async function createMessage(params: Record<string, string>): Promise<SendResult
   const c = creds();
   if (!c) {
     console.info("[twilio:stub]", params);
-    return { ok: true, sid: null };
+    return { ok: true, sid: null, stub: true };
   }
   try {
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${c.sid}/Messages.json`, {
